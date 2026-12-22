@@ -1,16 +1,67 @@
-# Supercruise Mode 0.3.0
+# Supercruise Mode 0.4.0
 
 **Apple silicon · macOS 14 or later**
 
 ## Install or update
 
 1. Turn off any active session. If version 0.1.0 gave a startup error, dismiss it and quit **Supercruise** in Activity Monitor if it is still running. That version can stay open without a badge.
-2. Drag **Supercruise Mode.app** from this folder to **Applications** and choose **Replace**. Select the installed app in Finder and press **Command–I** to verify version **0.3.0**.
+2. Drag **Supercruise Mode.app** from this folder to **Applications** and choose **Replace**. Select the installed app in Finder and press **Command–I** to verify version **0.4.0**.
 3. Use your existing shortcut. Leave **Run as Administrator** unchecked. If you have no shortcut yet, follow the setup instructions below.
 4. Read the permission prompt. Choose **Set Up Once** and approve the macOS administrator dialog if you want password-free toggles. The red badge appears when the power controller confirms the change.
 5. Toggle off, then on again. Verify the badge disappears and reappears without another password prompt.
 
 This local build is ad hoc signed. If macOS blocks the download, build the app from the included source using the instructions below.
+
+## SidePulse Pro lighting
+
+This build adds independent, optional control of a single eight-LED SidePulse Pro. No vendor installer, background service, firmware upgrade, privileged SD guard or extra power authorization is needed. The master switch and agent event reception both start **off**.
+
+1. Turn on Supercruise with your usual shortcut. Click the red badge and choose **SidePulse Lighting…**. You can also open the app directly from Finder and choose **SidePulse Lighting…** while Supercruise is inactive.
+2. Pick a rule. The eight-light preview works without a card. The SidePulse switch takes effect immediately, independently of sleep control, and can also be toggled in the badge menu. Enabling writes the current saved pattern to the card. If macOS asks, allow access to removable volumes. The file `LEDS.LED` will be replaced, so keep a copy of any custom light program first.
+3. Choose **Test on card · 10s** to temporarily send the selected rule, including unsaved edits. The test returns to the current saved rule on timeout, cancellation or closing the editor. A live warning overrides a test. **Save** applies your rules and event preference. **Cancel** discards these edits. Neither button reverses the immediately applied master switch.
+4. Use **+** to add, the two overlapping squares to duplicate, **−** to delete, and the arrows to reorder. Each row keeps its own event, effect, color, speed and enabled state. There is no fixed row count. For multiple rows with the same event, the highest enabled row wins. Use the checkbox to keep alternate versions ready.
+5. Select On, Off, Flash, Pulse, either horizontal direction, center out, edges to center or rainbow scroll. All animated effects have a 0.1–2.0 Hz slider in 0.1 Hz increments. One cycle is one complete pass, blink or breath. A 0.5 Hz cycle takes two seconds. The card controls timing, so frame rounding and LED brightness can differ slightly from the preview. Scroll directions follow increasing LED indices from left to right. Use the opposite option if the viewing angle reverses the strip.
+6. Use the preset chips including orange, the wheel, or precise 0–255 red, green and blue controls. The readout shows the corresponding six-digit hex color. Off and rainbow ignore the individual color.
+
+### What triggers a light
+
+The badge and shortcut remain responsible for power. Supercruise sends short [LED programs](https://github.com/inteliwear/sidepulse/blob/main/LEDS_FORMAT.md) directly to the existing card file and lets the controller animate them. It reads the Pro status periodically during use. It never writes `INIT.LED`, touches firmware or blocks ejection. The app expects one writable FAT volume named SidePulse or SidePulsePro containing valid Pro status and an existing LEDS.LED. If a write fails, check the badge menu. Active sessions retry after ten seconds. A card error does not hold up the power watchdog.
+
+| Priority | Event | Behavior |
+| --- | --- | --- |
+| 1 | Low battery or thermal warning | Starts at 20% on battery or fair thermal pressure. At 15% on battery or serious/critical heat the original power cutoff takes priority. The app attempts to send a final warning. Power restoration proceeds without waiting for the disk. |
+| 2 | Custom event | Add a custom rule and set its key, for example `build`. Matching local signals display for ten seconds. |
+| 3 | Agent awaiting input | An explicit permission request. Open-ended chat questions are not reliably detectable from hook events. |
+| 4 | Multiple agents working | Two or more active session identifiers. Subagents sharing one ID count as one. |
+| 5 | Agent working | A prompt or tool event for an active session. |
+| 6 | Task completed or task failed | Ten seconds when no other session is active. The optional Codex example reports Stop and Interrupt as ended. A custom sender can explicitly signal error. |
+| 7 | Lid closed | Optional additional event while the session continues with the lid closed. |
+| 8 | Supercruise active | Default while the red badge is on. |
+
+**Supercruise inactive** is a final command on normal shutdown. By default it turns the lights off. If you choose an animation, the card may continue it while powered. Switching SidePulse off requests a blackout even when you have a different inactive pattern. No listener remains running when Supercruise quits. A disconnection, abrupt exit or disk failure can leave a previous pattern visible, so use the badge to check the real power state.
+
+Firmware 1.1.17 has a [reported sleep/wake filesystem problem](https://github.com/inteliwear/sidepulse/issues/118) on another macOS version. Test with saved work and the lid open first. This app performs serial, in-place writes off the power-monitoring thread and avoids per-frame writes. It cannot guarantee that macOS or the card will never stall.
+
+### Optional local agent events
+
+To use the automatic Codex rules, select **Receive local agent and custom events** and save. This checkbox enables a private receiver only while both Supercruise and SidePulse are on. It does not install hooks. For a quick test with the session active, run one of the following lines at a time in Terminal.
+
+```sh
+sc="/Applications/Supercruise Mode.app/Contents/MacOS/Supercruise"
+"$sc" --event working one
+"$sc" --event working two
+"$sc" --event waiting one
+"$sc" --event done one
+"$sc" --event done two
+"$sc" --event error one
+"$sc" --event custom build
+```
+
+**Codex CLI setup** is separate and optional. After replacing the app in Applications, double-click **Codex Events.command**. Review the proposed commands and type `ADD` only if you want user-wide hooks. This helper creates a new owner-only `~/.codex/hooks.json`, refuses to overwrite an existing configuration, and leaves config.toml and trust decisions alone. Restart local Codex and review the exact commands in `/hooks`. To remove the unchanged file later, run the helper again and type `REMOVE` before deleting the app. If you already have hooks, merge the entries from `Codex-hooks.example.json` into the matching arrays manually, preserving unrelated hooks. You can scope hooks to a trusted project instead. See the [Codex hooks guide](https://developers.openai.com/codex/hooks/).
+
+Once configured, Codex invokes the short-lived sender for each selected event, including when lighting is off. Hook JSON can contain sensitive data. The command reads it in memory, decodes only the event and session ID, and drops payloads over 4 MiB. Only the status and a shortened hash of the session ID enter the owner-only local pipe. Custom keys are sent as entered. No prompts, tool results, session history or event logs are saved. Settings are saved locally in the app’s user defaults. No network access is required. Events sent before the listener starts are missed. Stale sessions expire after an hour without updates. Use **Clear Agent Status** in the badge menu to reset them.
+
+ChatGPT Work Mode, cloud tasks and other clients may not emit these local events. The strip cannot confirm progress for clients without a sender. An inactive Mac cannot receive new events.
 
 ## What Set Up Once authorizes
 

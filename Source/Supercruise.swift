@@ -4,6 +4,7 @@ import OSLog
 @MainActor
 private final class Supercruise: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private enum State { case off, starting, on, stopping, needsRestore }
+    private let lights = LightController()
     private let domain = PowerDomain()
     private let log = Logger(subsystem: "com.supercruise-mode.toggle", category: "session")
     private var state = State.off
@@ -23,6 +24,8 @@ private final class Supercruise: NSObject, NSApplicationDelegate, NSMenuDelegate
         receivedURL = true
         if urls.contains(where: { $0.absoluteString == "supercruise-mode://toggle" }) {
             toggle()
+        } else if urls.contains(where: { $0.absoluteString == "supercruise-mode://lighting" }) {
+            openLighting()
         } else if state == .off {
             application.terminate(nil)
         }
@@ -38,22 +41,35 @@ private final class Supercruise: NSObject, NSApplicationDelegate, NSMenuDelegate
     private func promptForManualLaunch() {
         guard !receivedURL else { return }
         let alert = NSAlert()
-        alert.messageText = "Supercruise Mode 0.3.0"
+        alert.messageText = "Supercruise Mode 0.4.0"
         alert.informativeText = "Keep this Mac awake when the lid closes. Use the red menu bar badge or your shortcut to turn it off."
         alert.addButton(withTitle: "Turn On")
         alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
+        alert.addButton(withTitle: "SidePulse Lighting…")
         if SleepPermission.installed { alert.addButton(withTitle: "Remove Authorization…") }
         NSApp.activate()
         let choice = alert.runModal()
         guard !receivedURL else { return }
         switch choice {
         case .alertFirstButtonReturn: toggle()
-        case .alertThirdButtonReturn:
+        case .alertThirdButtonReturn: openLighting()
+        case NSApplication.ModalResponse(rawValue: 1003):
             state = .stopping
             Task { await removeAuthorization() }
         default: NSApp.terminate(nil)
         }
     }
+
+    @objc private func openLighting() {
+        lights.closedSettings = { [weak self] in
+            guard let self, self.state == .off else { return }
+            self.finish()
+        }
+        lights.show()
+    }
+
+    @objc private func toggleLights() { lights.setEnabled(!lights.prefs.enabled) }
+    @objc private func resetLights() { lights.clearAgents() }
 
     private func removeAuthorization() async {
         guard domain.sleepDisabled == false else {
@@ -100,6 +116,7 @@ private final class Supercruise: NSObject, NSApplicationDelegate, NSMenuDelegate
     func applicationWillTerminate(_ notification: Notification) {
         stopMonitoring()
         session?.end()
+        lights.stop(warning: false)
     }
 
     @objc private func toggle() {
@@ -231,6 +248,7 @@ private final class Supercruise: NSObject, NSApplicationDelegate, NSMenuDelegate
             do { try session.heartbeat() } catch { stop(reason: .guardLost); return }
             lastHeartbeat = now
         }
+        lights.update(closed: closed, battery: battery, thermal: ProcessInfo.processInfo.thermalState)
         guard !displayRequestPending || !closed else { return }
         switch lid.sample(closed: closed, display: closed ? DisplayState.current() : .unknown, time: now) {
         case .none: break
@@ -259,6 +277,7 @@ private final class Supercruise: NSObject, NSApplicationDelegate, NSMenuDelegate
         state = .stopping
         stopMonitoring()
         session?.end()
+        lights.stop(warning: reason == .lowBattery || reason == .heat)
         if let reason { log.notice("Ending session. \(reason.rawValue, privacy: .public)") }
         Task {
             for _ in 0..<48 {
@@ -302,7 +321,10 @@ private final class Supercruise: NSObject, NSApplicationDelegate, NSMenuDelegate
             NSStatusBar.system.removeStatusItem(statusItem)
         }
         statusItem = nil
-        NSApp.terminate(nil)
+        Task {
+            await lights.drain()
+            NSApp.terminate(nil)
+        }
     }
 
     private func showIndicator() {
@@ -341,6 +363,19 @@ private final class Supercruise: NSObject, NSApplicationDelegate, NSMenuDelegate
         let description = retry ? "Normal sleep unconfirmed" : lid.summary
         menu.addItem(withTitle: description, action: nil, keyEquivalent: "")
         menu.addItem(.separator())
+        if !retry {
+            let label = lights.prefs.enabled ? "Turn Off SidePulse" : "Turn On SidePulse"
+            menu.addItem(withTitle: label, action: #selector(toggleLights), keyEquivalent: "").target = self
+            menu.addItem(withTitle: "SidePulse Lighting…", action: #selector(openLighting), keyEquivalent: ",").target = self
+            if lights.prefs.enabled {
+                menu.addItem(withTitle: lights.status, action: nil, keyEquivalent: "")
+                menu.addItem(withTitle: lights.displayed, action: nil, keyEquivalent: "")
+                if lights.prefs.agentEvents {
+                    menu.addItem(withTitle: "Clear Agent Status", action: #selector(resetLights), keyEquivalent: "").target = self
+                }
+            }
+            menu.addItem(.separator())
+        }
         let title = retry ? "Retry Sleep Restoration" : "Turn Off Supercruise Mode"
         menu.addItem(withTitle: title, action: #selector(toggle), keyEquivalent: "").target = self
     }
@@ -359,6 +394,7 @@ private final class Supercruise: NSObject, NSApplicationDelegate, NSMenuDelegate
 private struct SupercruiseApp {
     @MainActor
     static func main() {
+        if LightSignal.run(CommandLine.arguments) { return }
         let app = NSApplication.shared
         let delegate = Supercruise()
         app.setActivationPolicy(.accessory)

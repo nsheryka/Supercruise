@@ -1,0 +1,109 @@
+import Darwin
+import Foundation
+
+@main struct LightTests {
+    static func main() throws {
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let fd = open(tmp.path, O_RDWR | O_CREAT | O_EXCL, 0o600)
+        precondition(fd >= 0)
+        defer {
+            close(fd)
+            try? FileManager.default.removeItem(at: tmp)
+        }
+        var cases = 0
+        for mode in LightMode.allCases {
+            for (name, color) in RGB.palette + [("Custom", RGB(0x07FA84))] {
+                for i in 1...20 {
+                    let rule = LightRule(meaning: .active, mode: mode, color: color, hz: Double(i) / 10)
+                    let program = rule.program
+                    precondition(
+                        program.utf8.count <= 512 && program.components(separatedBy: "\n").count <= 20, name)
+                    precondition(program.hasSuffix("repeat\n") == mode.animated)
+                    if mode.colored { precondition(program.contains(color.hex)) }
+                    if mode == .off { precondition(program == "off\n") }
+                    if mode == .on { precondition(program == color.hex + "\n") }
+                    if mode == .right || mode == .rainbow { precondition(program.contains("roll-right")) }
+                    if mode == .left { precondition(program.contains("roll-left")) }
+                    if mode == .pulse { precondition(program.contains(" \(rule.period - 17)ms pulse")) }
+                    try LightDevice.writeProgram(program, to: fd)
+                    let copy = try Data(contentsOf: tmp)
+                    precondition(copy == Data(program.utf8))
+                    for t in [0.0, 0.125, 0.5, 0.9] {
+                        let frame = rule.frame(t / rule.hz)
+                        precondition(frame.count == 8)
+                        if mode == .outward || mode == .inward {
+                            precondition(frame == Array(frame.reversed()))
+                        }
+                    }
+                    cases += 1
+                }
+            }
+        }
+        let long = String(repeating: "x", count: 513)
+        do {
+            try LightDevice.writeProgram(long, to: fd)
+            fatalError()
+        } catch DeviceError.invalid {}
+        precondition(RGB(0x07FA84).hex == "#07FA84")
+        for mode in [LightMode.left, .right, .inward, .outward, .rainbow] {
+            let rule = LightRule(meaning: .active, mode: mode, color: RGB(0xFF7300))
+            let first = rule.frame(0.125)
+            switch mode {
+            case .left: precondition(first[7] == rule.color)
+            case .right: precondition(first[1] == rule.color)
+            case .outward: precondition(first[3].r > first[0].r)
+            case .inward: precondition(first[0].r > first[3].r)
+            case .rainbow: precondition(first[1] == rule.strip[0])
+            default: fatalError()
+            }
+        }
+        print("PASS \(cases) program encodings, simulated card readback, preview and direction checks")
+        var prefs = LightPreferences()
+        precondition(!prefs.enabled && !prefs.agentEvents)
+        prefs.rules += (0..<1000).map { i in
+            LightRule(meaning: .custom, mode: .on, color: RGB(i), custom: "build\(i)")
+        }
+        let decoded = try JSONDecoder().decode(LightPreferences.self, from: JSONEncoder().encode(prefs))
+        precondition(prefs == decoded)
+        var events = LightEvents()
+        func state(_ t: Double) -> Meaning? { events.current(prefs, now: t)?.meaning }
+        precondition(state(0) == .active)
+        events.receive(.working, key: "one", now: 0)
+        precondition(state(0) == .working)
+        events.receive(.working, key: "two", now: 1)
+        precondition(state(1) == .multiple)
+        events.receive(.waiting, key: "one", now: 2)
+        precondition(state(2) == .waiting)
+        events.warning = true
+        precondition(state(3) == .warning)
+        events.warning = false
+        events.receive(.done, key: "one", now: 4)
+        precondition(state(4) == .working)
+        events.receive(.done, key: "two", now: 5)
+        precondition(state(5) == .done && state(15) == .active)
+        events.receive(.custom, key: "build990", now: 16)
+        precondition(events.current(prefs, now: 17)?.color == RGB(990))
+        events.receive(.working, key: "new", now: 30)
+        precondition(state(3640) == .active)
+        prefs.rules.insert(.init(meaning: .active, mode: .rainbow, color: RGB(0)), at: 0)
+        precondition(prefs.match(.active)?.mode == .rainbow)
+        prefs.rules[0].enabled = false
+        precondition(prefs.match(.active)?.mode == .on)
+        print("PASS event priority, duplicate rules, expiration and 1,008-rule persistence")
+        for (hook, expected) in [
+            ("UserPromptSubmit", "working"), ("PermissionRequest", "waiting"),
+            ("PostToolUse", "working"), ("Stop", "done"), ("StopFailure", "error"),
+        ] {
+            let input = Data(
+                "{\"hook_event_name\":\"\(hook)\",\"session_id\":\"abc\",\"prompt\":\"private\"}".utf8)
+            let signal = LightSignal.fromHook(input)
+            precondition(signal?.0 == expected && signal?.1 == "abc")
+        }
+        precondition(LightSignal.fromHook(Data()) == nil)
+        precondition((try? LightDevice.validate("app_version 1.1.17\n")) == nil)
+        print("PASS hook parsing and rejection of non-Pro status")
+        if CommandLine.arguments.contains("--probe") {
+            print("Read-only device probe •", try LightDevice.access(program: nil))
+        }
+    }
+}
