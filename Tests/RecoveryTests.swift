@@ -169,6 +169,21 @@ import AppKit
         try await Task.sleep(for: .milliseconds(3100))
         await lights.drain()
         precondition(writes.last == active && lights.lastHook == nil && !lights.testing)
+        precondition(lights.testStatus?.contains("Both card writes confirmed") == true)
+        precondition(lights.events.history.prefix(2).allSatisfy { $0.source == .test && $0.note == "Write confirmed" })
+        fail = true
+        lights.testAgentEvents()
+        for _ in 0..<40 where lights.testStatus?.hasPrefix("Waiting") == true {
+            try await Task.sleep(for: .milliseconds(50))
+            await tick()
+        }
+        try await Task.sleep(for: .milliseconds(3200))
+        await lights.drain()
+        precondition(lights.testStatus?.contains("Card write failed") == true && !lights.testing)
+        precondition(lights.events.history.first?.note == "Write failed")
+        fail = false
+        await tick(11)
+        print("PASS sender receipt and independent hardware failure result")
         EventPipe.post(event: "working", key: "sample", hook: true)
         await tick()
         precondition(lights.lastHook?.contains("working") == true && writes.last == prefs.match(.working)?.program)
@@ -181,8 +196,26 @@ import AppKit
         precondition(writes.last == prefs.match(.done)?.program)
         await tick(11)
         precondition(writes.last == active)
+        EventPipe.post(event: "working", key: "quick", hook: true)
+        EventPipe.post(event: "done", key: "quick", hook: true)
+        await tick()
+        precondition(writes.last == prefs.match(.working)?.program && lights.events.agents.isEmpty)
+        await tick(1)
+        precondition(writes.last == prefs.match(.done)?.program)
+        lights.setTimeout(5)
+        let reopened = LightController(defaults: defaults, volumeNotifications: notifications,
+                                       applyVisibility: { _ in .missing }, access: { _ in throw DeviceError.missing })
+        precondition(reopened.timeoutMinutes == 5 && reopened.events.timeout == 300)
+        fail = true
         lights.setEnabled(false)
         await lights.drain()
+        let failedCount = writes.count
+        fail = false
+        await tick(9)
+        precondition(writes.count == failedCount)
+        await tick(1)
+        precondition(writes.count == failedCount + 1 && writes.last == "off\n")
+        print("PASS short turn, timeout persistence and retry after failed blackout")
         let n = writes.count
         lights.didWake()
         await tick(65)
@@ -210,5 +243,33 @@ import AppKit
         print("PASS reconnect during a drive check, coalesced notifications and unrelated drives")
         lights.stop(warning: false)
         print("PASS separate sender test, working → done → active, warning priority and disabled behavior")
+
+        // Simulate a held remount without touching any real removable volume.
+        let gate = DispatchSemaphore(value: 0)
+        var shutdownAttempts = 0
+        let delayed = LightController(defaults: defaults, clock: { t }, volumeNotifications: NotificationCenter(),
+                                      applyVisibility: { _ in
+            _ = gate.wait(timeout: .now() + 5)
+            return .hidden
+        }, access: { program in
+            if program == "off\n" {
+                shutdownAttempts += 1
+                if shutdownAttempts < 3 { throw DeviceError.missing }
+            }
+            return CardStatus(version: "1.1.17", serial: "fake", uptimeMS: 1, sampledAt: t)
+        })
+        delayed.update(closed: false, battery: nil, thermal: .nominal)
+        t += 11
+        delayed.update(closed: false, battery: nil, thermal: .nominal)
+        precondition(delayed.stall?.contains("delayed") == true)
+        gate.signal()
+        await delayed.drain()
+        precondition(delayed.stall == nil)
+        delayed.setEnabled(true)
+        await delayed.drain()
+        delayed.stop(warning: false)
+        await delayed.drain(shutdown: true)
+        precondition(shutdownAttempts == 3 && delayed.cardResult.contains("confirmed"))
+        print("PASS stalled operation indication, recovery and bounded shutdown retries")
     }
 }

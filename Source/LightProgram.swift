@@ -1,7 +1,7 @@
 import Foundation
 
 enum Meaning: String, CaseIterable, Codable, Identifiable {
-    case inactive, active, working, waiting, done, multiple, warning, error, closed, custom
+    case inactive, active, working, waiting, done, interrupted, multiple, warning, error, closed, custom
     var id: Self { self }
     var title: String {
         switch self {
@@ -10,6 +10,7 @@ enum Meaning: String, CaseIterable, Codable, Identifiable {
         case .working: "Agent working"
         case .waiting: "Agent awaiting input"
         case .done: "Task completed"
+        case .interrupted: "Task interrupted"
         case .multiple: "Multiple agents working"
         case .warning: "Low battery or thermal warning"
         case .error: "Task failed"
@@ -77,10 +78,12 @@ struct LightRule: Codable, Identifiable, Equatable {
     var title: String { meaning == .custom ? custom : meaning.title }
     var rate: Double { hz.isFinite ? min(2, max(0.1, hz)) : 1 }
     var period: Int { Int((1000 / rate).rounded()) }
+    static let interrupted = LightRule(meaning: .interrupted, mode: .flash, color: RGB(0x00C7EA))
     static let defaults: [LightRule] = [
         .init(meaning: .warning, mode: .flash, color: RGB(0xFF2335), hz: 1.5),
         .init(meaning: .waiting, mode: .flash, color: RGB(0xFFB000)),
         .init(meaning: .error, mode: .flash, color: RGB(0xFF7100)),
+        interrupted,
         .init(meaning: .multiple, mode: .pulse, color: RGB(0xB345FF), hz: 0.7),
         .init(meaning: .working, mode: .pulse, color: RGB(0x247AFF), hz: 0.6),
         .init(meaning: .done, mode: .on, color: RGB(0x18E755)),
@@ -147,43 +150,16 @@ struct LightPreferences: Codable, Equatable {
     var enabled = false
     var rules = LightRule.defaults
     var agentEvents = false
-    func match(_ event: Meaning, _ key: String = "") -> LightRule? {
-        rules.first { $0.enabled && $0.meaning == event && (event != .custom || $0.custom == key) }
-    }
-}
+    var ruleVersion: Int? = 2
 
-struct LightEvents {
-    private var agents = [String: (Meaning, TimeInterval)]()
-    private var completion: (event: Meaning, expires: TimeInterval)?
-    private var custom: (key: String, expires: TimeInterval)?
-    var warning = false
-    var closed = false
-    mutating func receive(_ event: Meaning, key: String, now: TimeInterval) {
-        switch event {
-        case .waiting, .working:
-            agents[key] = (event, now)
-            completion = nil
-        case .error, .done:
-            agents.removeValue(forKey: key)
-            completion = (event, now + 10)
-        case .custom: custom = (key, now + 10)
-        default: break
+    mutating func migrate() {
+        if ruleVersion == nil {
+            if !rules.contains(where: { $0.meaning == .interrupted }) { rules.append(.interrupted) }
+            ruleVersion = 2
         }
     }
-    mutating func clearAgents() {
-        agents.removeAll()
-        completion = nil
-        custom = nil
-    }
-    mutating func current(_ prefs: LightPreferences, now: TimeInterval) -> LightRule? {
-        agents = agents.filter { now - $0.value.1 < 3600 }
-        if warning, let rule = prefs.match(.warning) { return rule }
-        if let custom, custom.expires > now, let rule = prefs.match(.custom, custom.key) { return rule }
-        if agents.values.contains(where: { $0.0 == .waiting }), let rule = prefs.match(.waiting) { return rule }
-        if agents.count > 1, let rule = prefs.match(.multiple) { return rule }
-        if !agents.isEmpty, let rule = prefs.match(.working) { return rule }
-        if let completion, completion.expires > now, let rule = prefs.match(completion.event) { return rule }
-        if closed, let rule = prefs.match(.closed) { return rule }
-        return prefs.match(.active)
+
+    func match(_ event: Meaning, _ key: String = "") -> LightRule? {
+        rules.first { $0.enabled && $0.meaning == event && (event != .custom || $0.custom == key) }
     }
 }

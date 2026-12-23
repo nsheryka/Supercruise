@@ -341,7 +341,7 @@ struct LightingEditor: View {
                     Text(controller.hookState.rawValue)
                 }.font(.caption).foregroundStyle(.secondary)
                 Text(controller.testStatus ?? controller.lastHook.map { "Last hook · " + $0 }
-                        ?? "Local Codex hooks only. Work Cloud does not send these events.")
+                        ?? "Open Agent Activity to inspect incoming hooks.")
                     .font(.caption).lineLimit(1).foregroundStyle(.secondary)
             }
             Spacer()
@@ -351,7 +351,7 @@ struct LightingEditor: View {
             .help("Local Codex only. Cloud-coordinated ChatGPT Work sessions do not run these commands.")
             Button("Test Agent Events") { controller.testAgentEvents() }
                 .disabled(!controller.listening || !draft.agentEvents || controller.testing)
-                .help("Test the local sender and preview the saved working and completion rules for three seconds each.")
+                .help("Check the local sender and both card writes. The test cannot verify visible light output.")
         }
         .padding(.horizontal, 18).frame(height: 78)
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
@@ -366,7 +366,7 @@ struct LightingEditor: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("SidePulse lighting").font(.title3.bold())
                     Text(
-                        controller.status
+                        (controller.stall ?? controller.status)
                             + (controller.displayed.isEmpty ? "" : "   ·   " + controller.displayed)
                     )
                     .lineLimit(1).foregroundStyle(.secondary).font(.caption)
@@ -432,6 +432,7 @@ struct LightingEditor: View {
                     }
                 }
                 Spacer()
+                Button("Agent Activity…") { controller.showActivity() }
                 Button("Cancel") { controller.dismiss() }.keyboardShortcut(.cancelAction)
                 Button("Save") {
                     draft.enabled = controller.prefs.enabled

@@ -135,52 +135,76 @@ enum LightDevice {
     }
 }
 
-// Limit the hook interface to light events. No power commands, raw event logs or network.
+// Only allow known events and client hints across the pipe. Never forward raw hook JSON.
+enum HookName: String, Codable {
+    case UserPromptSubmit, PreToolUse, PermissionRequest, PostToolUse, Stop, Interrupt, SessionEnd, StopFailure
+    var meaning: Meaning {
+        switch self {
+        case .UserPromptSubmit, .PreToolUse, .PostToolUse: .working
+        case .PermissionRequest: .waiting
+        case .Stop, .SessionEnd: .done
+        case .Interrupt: .interrupted
+        case .StopFailure: .error
+        }
+    }
+}
+
+enum AgentSource: String, Codable {
+    case hook = "Local hook", desktop = "Desktop hook", terminal = "CLI hook"
+    case manual = "Manual", test = "Self-test", system = "Supercruise"
+
+    static var hookSource: Self {
+        // Only report an explicit runtime hint. No window inference from paths or parent processes.
+        switch ProcessInfo.processInfo.environment["CODEX_INTERNAL_ORIGINATOR_OVERRIDE"] {
+        case "codex_work_desktop", "codex_desktop": .desktop
+        case "codex_cli_rs": .terminal
+        default: .hook
+        }
+    }
+}
+
 struct LightSignal {
-    static func fromHook(_ data: Data) -> (String, String)? {
+    static func identifier(_ value: String) -> String {
+        SHA256.hash(data: Data(value.utf8)).prefix(16).map { String(format: "%02x", $0) }.joined()
+    }
+
+    static func fromHook(_ data: Data) -> EventPipe.Message? {
         struct Input: Decodable {
-            let hook_event_name: String
+            let hook_event_name: HookName
             let session_id: String?
+            let turn_id: String?
+        }
+        func token(_ value: String?) -> String? {
+            guard let value, !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+            return identifier(value)
         }
         guard let input = try? JSONDecoder().decode(Input.self, from: data) else { return nil }
-        let event: Meaning
-        switch input.hook_event_name {
-        case "UserPromptSubmit", "PreToolUse", "PostToolUse": event = .working
-        case "PermissionRequest": event = .waiting
-        case "Stop", "SessionEnd", "Interrupt": event = .done
-        case "StopFailure": event = .error
-        default: return nil
-        }
-        return (event.rawValue, String((input.session_id ?? "local").prefix(128)))
+        let session = token(input.session_id)
+        return .init(event: input.hook_event_name.meaning.rawValue, key: session ?? "missing", hook: true,
+                     name: input.hook_event_name, turn: token(input.turn_id), source: .hookSource,
+                     missingSession: session == nil)
     }
+
     static func run(_ args: [String]) -> Bool {
         guard args.count > 1 else { return false }
-        let signal: (String, String)?
         switch args[1] {
         case "--hook":
+            // Bound memory while draining oversized tool responses.
             var data = Data()
-            // Bound memory while still draining large tool results so the sender can exit normally.
             while let part = try? FileHandle.standardInput.read(upToCount: 65536), !part.isEmpty {
                 if data.count <= 4 * 1024 * 1024 { data.append(part) }
             }
-            signal = data.count > 4 * 1024 * 1024 ? nil : fromHook(data)
+            if data.count <= 4 * 1024 * 1024, let message = fromHook(data) { EventPipe.post(message) }
         case "--test-event":
             if args.count == 3, UUID(uuidString: args[2]) != nil {
                 EventPipe.post(event: "test", key: args[2])
             }
-            return true
         case "--event":
-            guard args.count >= 3 else { return true }
-            signal = (args[2], args.count > 3 ? String(args[3].prefix(128)) : "local")
+            guard args.count >= 3, ["working", "waiting", "done", "interrupted", "error", "custom"].contains(args[2])
+            else { return true }
+            let key = args.count > 3 ? String(args[3].prefix(128)) : "local"
+            EventPipe.post(event: args[2], key: args[2] == "custom" ? key : identifier(key))
         default: return false
-        }
-        if let (event, key) = signal, ["working", "waiting", "done", "error", "custom"].contains(event) {
-            let identifier =
-                event == "custom"
-                ? key
-                : SHA256.hash(data: Data(key.utf8)).prefix(16)
-                    .map { String(format: "%02x", $0) }.joined()
-            EventPipe.post(event: event, key: identifier, hook: args[1] == "--hook")
         }
         return true
     }
@@ -193,6 +217,11 @@ final class EventPipe {
         let event: String
         let key: String
         let hook: Bool
+        // Optional for 0.4.5 senders.
+        var name: HookName?
+        var turn: String?
+        var source: AgentSource?
+        var missingSession: Bool?
     }
     static let directory: String = {
         let base = "/private/tmp/com.supercruise-mode.lights-\(getuid())"
@@ -218,8 +247,12 @@ final class EventPipe {
     }
 
     static func post(event: String, key: String, hook: Bool = false) {
+        post(Message(event: event, key: key, hook: hook))
+    }
+
+    static func post(_ message: Message) {
         guard secureDirectory(create: false),
-            var bytes = try? JSONEncoder().encode(Message(event: event, key: key, hook: hook)),
+            var bytes = try? JSONEncoder().encode(message),
             bytes.count < 512
         else { return }
         var st = stat()
@@ -287,7 +320,7 @@ final class EventPipe {
             buffer.append(contentsOf: block.prefix(count))
             while let newline = buffer.firstIndex(of: 10) {
                 if let msg = try? JSONDecoder().decode(Message.self, from: buffer[..<newline]),
-                    msg.key.count <= 128
+                    msg.key.count <= 128, (msg.turn?.count ?? 0) <= 32
                 {
                     result.append(msg)
                 }

@@ -103,7 +103,7 @@ import Foundation
         precondition(prefs.match(.active)?.mode == .rainbow)
         prefs.rules[0].enabled = false
         precondition(prefs.match(.active)?.mode == .on)
-        print("PASS event priority, duplicate rules, expiration and 1,008-rule persistence")
+        print("PASS event priority, duplicate rules, expiration and 1,009-rule persistence")
         for (hook, expected) in [
             ("UserPromptSubmit", "working"), ("PermissionRequest", "waiting"),
             ("PostToolUse", "working"), ("Stop", "done"), ("StopFailure", "error"),
@@ -111,7 +111,7 @@ import Foundation
             let input = Data(
                 "{\"hook_event_name\":\"\(hook)\",\"session_id\":\"abc\",\"prompt\":\"private\"}".utf8)
             let signal = LightSignal.fromHook(input)
-            precondition(signal?.0 == expected && signal?.1 == "abc")
+            precondition(signal?.event == expected && signal?.key == LightSignal.identifier("abc"))
         }
         precondition(LightSignal.fromHook(Data()) == nil)
         precondition((try? LightDevice.validate("app_version 1.1.17\n")) == nil)

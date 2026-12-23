@@ -40,13 +40,13 @@ if [[ -e "$config" || -L "$config" ]]; then
         exit 1
     fi
 fi
-if [[ ! -x "$app" || "$(/usr/bin/plutil -extract CFBundleShortVersionString raw -o - "/Applications/Supercruise Mode.app/Contents/Info.plist")" != 0.4.[012345] ]]; then
-    print 'Install Supercruise Mode 0.4.0 through 0.4.5 in Applications first.'
+if [[ ! -x "$app" || "$(/usr/bin/plutil -extract CFBundleShortVersionString raw -o - "/Applications/Supercruise Mode.app/Contents/Info.plist")" != 0.4.[0123456] ]]; then
+    print 'Install Supercruise Mode 0.4.0 through 0.4.6 in Applications first.'
     exit 1
 fi
 /usr/bin/plutil -convert xml1 -o - "$sample" >/dev/null
 print "This adds six user-wide command hooks to $target."
-print 'Codex sends event JSON to Supercruise. The command reads event and session ID and saves no raw content.'
+print 'Codex sends event JSON to Supercruise. The sender forwards the event, a source hint and hashed session and turn IDs. It saves no raw content.'
 print 'The command is invoked even when lighting is off. No receiver runs while Supercruise is inactive.'
 print 'Review these hooks before proceeding.'
 /bin/cat "$sample"

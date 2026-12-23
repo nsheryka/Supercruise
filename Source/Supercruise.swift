@@ -70,6 +70,7 @@ private final class Supercruise: NSObject, NSApplicationDelegate, NSMenuDelegate
     }
 
     @objc private func toggleLights() { lights.setEnabled(!lights.prefs.enabled) }
+    @objc private func openActivity() { lights.showActivity() }
     @objc private func resetLights() { lights.clearAgents() }
 
     private func removeAuthorization() async {
@@ -323,7 +324,7 @@ private final class Supercruise: NSObject, NSApplicationDelegate, NSMenuDelegate
         }
         statusItem = nil
         Task {
-            await lights.drain()
+            await lights.drain(shutdown: true)
             NSApp.terminate(nil)
         }
     }
@@ -368,6 +369,8 @@ private final class Supercruise: NSObject, NSApplicationDelegate, NSMenuDelegate
             let label = lights.prefs.enabled ? "Turn Off SidePulse" : "Turn On SidePulse"
             menu.addItem(withTitle: label, action: #selector(toggleLights), keyEquivalent: "").target = self
             menu.addItem(withTitle: "SidePulse Lighting…", action: #selector(openLighting), keyEquivalent: ",").target = self
+            menu.addItem(withTitle: "Agent Activity…", action: #selector(openActivity), keyEquivalent: "").target = self
+            if let delay = lights.stall { menu.addItem(withTitle: delay, action: nil, keyEquivalent: "") }
             if lights.prefs.enabled {
                 menu.addItem(withTitle: lights.status, action: nil, keyEquivalent: "")
                 menu.addItem(withTitle: lights.displayed, action: nil, keyEquivalent: "")
