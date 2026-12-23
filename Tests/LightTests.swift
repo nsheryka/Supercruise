@@ -84,7 +84,21 @@ import Foundation
         events.receive(.custom, key: "build990", now: 16)
         precondition(events.current(prefs, now: 17)?.color == RGB(990))
         events.receive(.working, key: "new", now: 30)
-        precondition(state(3640) == .active)
+        events.receive(.custom, key: "build990", now: 31)
+        events.receive(.working, key: "new", now: 32)
+        events.receive(.waiting, key: "new", now: 33)
+        precondition(state(34) == .custom)
+        events.warning = true
+        precondition(state(35) == .warning)
+        events.warning = false
+        events.receive(.error, key: "new", now: 36)
+        precondition(state(40.99) == .custom && state(41) == .error && state(46) == .active)
+        events.receive(.custom, key: "build990", now: 47)
+        events.clearAgents()
+        precondition(state(48) == .active)
+        events.receive(.working, key: "new", now: 49)
+        precondition(state(3648) == .working)
+        precondition(state(3649) == .active)
         prefs.rules.insert(.init(meaning: .active, mode: .rainbow, color: RGB(0)), at: 0)
         precondition(prefs.match(.active)?.mode == .rainbow)
         prefs.rules[0].enabled = false
@@ -103,7 +117,7 @@ import Foundation
         precondition((try? LightDevice.validate("app_version 1.1.17\n")) == nil)
         print("PASS hook parsing and rejection of non-Pro status")
         if CommandLine.arguments.contains("--probe") {
-            print("Read-only device probe •", try LightDevice.access(program: nil))
+            print("Read-only device probe •", try LightDevice.access(program: nil).label)
         }
     }
 }

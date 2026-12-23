@@ -2,10 +2,12 @@ import Foundation
 
 // Only the two fixed pmset invocations run with elevated privileges. This
 // watcher runs as the user and receives input through a private pipe.
-private let watchdog = #"""
+let watchdog = #"""
 umask 077
 exec 9>>"$1" || exit 1
 /usr/bin/lockf -t 0 9 || { print 'Another session holds the sleep lock.'; exit 1; }
+# Check under the lock, immediately after the host commits to starting.
+IFS= read -r -t 10 request && [[ "$request" == start ]] || exit 1
 settings=$(/usr/bin/pmset -g) || { print 'Cannot read power settings.'; exit 1; }
 if print -r -- "$settings" | /usr/bin/grep -Eq '^[[:space:]]*SleepDisabled[[:space:]]+1([[:space:]]|$)'; then
     print 'System sleep was already disabled.'
@@ -21,14 +23,20 @@ restore() {
     return 1
 }
 
-# Wait for the host before touching power settings. EOF means it has quit.
-IFS= read -r -t 10 request && [[ "$request" == start ]] || exit 1
-trap 'exit 1' HUP INT TERM PIPE
-if ! result=$(/usr/bin/sudo -n -k /usr/bin/pmset -a disablesleep 1 </dev/null 2>&1); then
-    print -r -- "The account could not disable system sleep. $result"
+# Defer catchable termination through the command and ownership handoff.
+# A rejected command never grants us permission to undo another session.
+owns_sleep=0
+stopping=0
+trap 'if (( owns_sleep )); then restore; fi' EXIT
+trap 'stopping=1' HUP INT TERM PIPE
+if (trap '' HUP INT TERM PIPE; exec /usr/bin/sudo -n -k /usr/bin/pmset -a disablesleep 1 </dev/null); then
+    owns_sleep=1
+else
+    print 'The account could not disable system sleep.'
     exit 1
 fi
-trap 'restore' EXIT
+trap 'exit 1' HUP INT TERM PIPE
+(( stopping )) && exit 1
 print 'ready'
 while IFS= read -r -t 30 heartbeat; do
     [[ "$heartbeat" == live ]] || break

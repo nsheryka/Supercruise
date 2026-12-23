@@ -15,15 +15,46 @@ enum DeviceError: LocalizedError {
     }
 }
 
+// Compare successive samples against the elapsed host time, even if a rebooted
+// card has already surpassed its previous (short) uptime by the next poll.
+struct CardStatus {
+    let version: String
+    let serial: String
+    let uptimeMS: UInt64?
+    let sampledAt: TimeInterval
+
+    func restarted(since previous: Self?) -> Bool {
+        guard let previous else { return false }
+        if serial != previous.serial || version != previous.version { return true }
+        guard let old = previous.uptimeMS, let new = uptimeMS else { return false }
+        let elapsed = max(0, sampledAt - previous.sampledAt)
+        return new < old || Double(new - old) / 1000 + 3 < elapsed
+    }
+    var label: String { "SidePulse Pro  •  " + version }
+}
+
 enum LightDevice {
+    struct Volume {
+        let path: String
+        let device: String
+        let hidden: Bool
+        let readOnly: Bool
+        let card: CardStatus
+    }
+
+    static func matches(_ name: String) -> Bool {
+        name.range(of: #"^sidepulse( ?pro)?( [0-9]+)?$"#,
+                   options: [.caseInsensitive, .regularExpression]) != nil
+    }
+
+    static func access(program: String?) throws -> CardStatus {
+        try inspect(program: program).card
+    }
+
     // Never follow an alias or create a missing file on removable media.
-    static func access(program: String?) throws -> String {
+    static func inspect(program: String? = nil) throws -> Volume {
         let volumes = try FileManager.default.contentsOfDirectory(atPath: "/Volumes")
-        let names = volumes.filter {
-            $0.range(
-                of: #"^sidepulse( ?pro)?( [0-9]+)?$"#,
-                options: [.caseInsensitive, .regularExpression]) != nil
-        }
+        let names = volumes.filter(matches)
         guard let name = names.first else { throw DeviceError.missing }
         guard names.count == 1 else { throw DeviceError.ambiguous }
         let root = "/Volumes/" + name
@@ -42,11 +73,7 @@ enum LightDevice {
         let status = openat(fd, "STATUS.TXT", O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK)
         guard status >= 0 else { throw DeviceError.io(errno) }
         defer { close(status) }
-        _ = fcntl(status, F_NOCACHE, 1)
-        var bytes = [UInt8](repeating: 0, count: 1024)
-        let count = read(status, &bytes, bytes.count)
-        guard count > 0 else { throw DeviceError.invalid }
-        let version = try validate(String(decoding: bytes.prefix(count), as: UTF8.self))
+        let sample = try readStatus(status)
         let lights = openat(
             fd, "LEDS.LED", (program == nil ? O_RDONLY : O_WRONLY) | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK)
         guard lights >= 0 else { throw DeviceError.io(errno) }
@@ -56,19 +83,45 @@ enum LightDevice {
             throw DeviceError.invalid
         }
         if let program { try writeProgram(program, to: lights) }
-        return "SidePulse Pro  •  " + version
+        let device = withUnsafeBytes(of: &mount.f_mntfromname) {
+            String(decoding: $0.prefix(while: { $0 != 0 }), as: UTF8.self)
+        }
+        return Volume(path: path, device: device, hidden: mount.f_flags & UInt32(MNT_DONTBROWSE) != 0,
+                      readOnly: mount.f_flags & UInt32(MNT_RDONLY) != 0, card: sample)
     }
 
-    static func validate(_ text: String) throws -> String {
+    // A normal read with F_NOCACHE can still return an old STATUS.TXT page.
+    // Evict just that page, then fetch one aligned sector with read-ahead off.
+    static func readStatus(_ fd: Int32) throws -> CardStatus {
+        var info = stat()
+        guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_size >= 512
+        else { throw DeviceError.invalid }
+        guard fcntl(fd, F_NOCACHE, 1) == 0, fcntl(fd, F_RDAHEAD, 0) == 0 else {
+            throw DeviceError.io(errno)
+        }
+        guard let page = mmap(nil, 512, PROT_READ, MAP_SHARED, fd, 0), page != MAP_FAILED
+        else { throw DeviceError.io(errno) }
+        defer { munmap(page, 512) }
+        guard msync(page, 512, MS_INVALIDATE) == 0 else { throw DeviceError.io(errno) }
+        let bytes = UnsafeMutableRawPointer.allocate(byteCount: 512, alignment: Int(getpagesize()))
+        defer { bytes.deallocate() }
+        let count = pread(fd, bytes, 512, 0)
+        guard count == 512 else { throw DeviceError.io(count < 0 ? errno : EIO) }
+        return try validate(String(decoding: UnsafeRawBufferPointer(start: bytes, count: count), as: UTF8.self))
+    }
+
+    static func validate(_ text: String) throws -> CardStatus {
         let fields = text.split(whereSeparator: \.isNewline).map { $0.split(whereSeparator: \.isWhitespace) }
         func value(_ field: String) -> String? {
             fields.first(where: { $0.count == 2 && $0[0] == field }).map { String($0[1]) }
         }
         guard let version = value("release_version"),
             version.range(of: #"^[0-9]+\.[0-9]+\.[0-9]+$"#, options: .regularExpression) != nil,
-            value("firmware_version") != nil, value("serial") != nil, value("app_version") == nil
+            value("firmware_version") != nil, let serial = value("serial"), value("app_version") == nil
         else { throw DeviceError.invalid }
-        return version
+        return CardStatus(version: version, serial: serial,
+                          uptimeMS: value("uptime_ms").flatMap(UInt64.init),
+                          sampledAt: ProcessInfo.processInfo.systemUptime)
     }
 
     static func writeProgram(_ program: String, to fd: Int32) throws {
@@ -111,6 +164,11 @@ struct LightSignal {
                 if data.count <= 4 * 1024 * 1024 { data.append(part) }
             }
             signal = data.count > 4 * 1024 * 1024 ? nil : fromHook(data)
+        case "--test-event":
+            if args.count == 3, UUID(uuidString: args[2]) != nil {
+                EventPipe.post(event: "test", key: args[2])
+            }
+            return true
         case "--event":
             guard args.count >= 3 else { return true }
             signal = (args[2], args.count > 3 ? String(args[3].prefix(128)) : "local")
@@ -122,34 +180,46 @@ struct LightSignal {
                 ? key
                 : SHA256.hash(data: Data(key.utf8)).prefix(16)
                     .map { String(format: "%02x", $0) }.joined()
-            EventPipe.post(event: event, key: identifier)
+            EventPipe.post(event: event, key: identifier, hook: args[1] == "--hook")
         }
         return true
     }
 }
 
-// A same-account FIFO in Darwin's per-user temporary directory. No disk-backed event history.
-// One writer call per message, below PIPE_BUF. A missing reader is a normal no-op.
+// Shortcuts can give a launched app its own Darwin temporary directory. Use a
+// fixed, owner-only directory shared by senders and the listener on this Mac.
 final class EventPipe {
     struct Message: Codable {
         let event: String
         let key: String
+        let hook: Bool
     }
-    private static var path: String? {
-        var buf = [CChar](repeating: 0, count: Int(PATH_MAX))
-        let n = confstr(_CS_DARWIN_USER_TEMP_DIR, &buf, buf.count)
-        guard n > 1, n <= buf.count else { return nil }
-        return (String(cString: buf) as NSString).appendingPathComponent("supercruise-lights-v1.fifo")
+    static let directory: String = {
+        let base = "/private/tmp/com.supercruise-mode.lights-\(getuid())"
+        // Tests and their child senders share a UUID, never a caller-supplied path.
+        guard let value = getenv("SUPERCRUISE_TEST_CHANNEL") else { return base }
+        let channel = UUID(uuidString: String(cString: value)) ?? UUID()
+        return base + ".test-" + channel.uuidString
+    }()
+    static let path = directory + "/events.fifo"
+
+    private static func secureDirectory(create: Bool) -> Bool {
+        if create && mkdir(directory, 0o700) != 0 && errno != EEXIST { return false }
+        var st = stat()
+        return lstat(directory, &st) == 0 && st.st_uid == getuid()
+            && st.st_mode & S_IFMT == S_IFDIR && st.st_mode & 0o777 == 0o700
     }
     private var descriptor: Int32 = -1
+    private var directoryLock: Int32 = -1
     private var buffer = Data()
 
     private static func valid(_ info: stat) -> Bool {
         info.st_uid == getuid() && info.st_mode & S_IFMT == S_IFIFO && info.st_mode & 0o077 == 0
     }
 
-    static func post(event: String, key: String) {
-        guard let path, var bytes = try? JSONEncoder().encode(Message(event: event, key: key)),
+    static func post(event: String, key: String, hook: Bool = false) {
+        guard secureDirectory(create: false),
+            var bytes = try? JSONEncoder().encode(Message(event: event, key: key, hook: hook)),
             bytes.count < 512
         else { return }
         var st = stat()
@@ -164,8 +234,17 @@ final class EventPipe {
     }
 
     func begin() -> Bool {
-        if descriptor >= 0 { return true }
-        guard let path = Self.path else { return false }
+        if descriptor >= 0 {
+            if stillConnected { return true }
+            end()
+        }
+        guard Self.secureDirectory(create: true) else { return false }
+        // Darwin does not support flock on FIFOs. Lock the containing directory.
+        let lock = open(Self.directory, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+        guard lock >= 0 else { return false }
+        defer { if directoryLock < 0 { close(lock) } }
+        guard flock(lock, LOCK_EX | LOCK_NB) == 0 else { return false }
+        let path = Self.path
         var st = stat()
         guard mkfifo(path, 0o600) == 0 || errno == EEXIST,
             lstat(path, &st) == 0, Self.valid(st)
@@ -177,19 +256,23 @@ final class EventPipe {
             return false
         }
         descriptor = fd
+        directoryLock = lock
         return true
+    }
+
+    private var stillConnected: Bool {
+        var a = stat()
+        var b = stat()
+        return fstat(descriptor, &a) == 0 && lstat(Self.path, &b) == 0
+            && a.st_dev == b.st_dev && a.st_ino == b.st_ino && Self.valid(b)
     }
 
     func end() {
         guard descriptor >= 0 else { return }
-        var a = stat()
-        var b = stat()
-        if let path = Self.path, fstat(descriptor, &a) == 0, lstat(path, &b) == 0,
-            a.st_dev == b.st_dev && a.st_ino == b.st_ino && Self.valid(b)
-        {
-            unlink(path)
-        }
+        if stillConnected { unlink(Self.path) }
         close(descriptor)
+        close(directoryLock)
+        directoryLock = -1
         descriptor = -1
         buffer.removeAll()
     }

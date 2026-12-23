@@ -302,6 +302,63 @@ struct LightingEditor: View {
         }.padding(22)
     }
 
+    private var receiverStatus: String {
+        if draft.agentEvents != controller.prefs.agentEvents { return "Save to apply receiver changes" }
+        if !draft.agentEvents { return "Receiver off" }
+        if !controller.running { return "Start Supercruise to receive events" }
+        if !controller.prefs.enabled { return "Turn on SidePulse to receive events" }
+        return controller.listening ? "Listening" : "Receiver unavailable"
+    }
+
+    private var drivePanel: some View {
+        HStack(spacing: 12) {
+            Toggle("Hide SidePulse drive from Finder", isOn: Binding(
+                get: { controller.hideDrive },
+                set: { controller.setHideDrive($0) }
+            ))
+            .help("Saves immediately. Briefly remounts only the SidePulse drive, even with lighting off.")
+            Spacer()
+            if controller.checkingDrive {
+                ProgressView().controlSize(.small)
+                Text("Checking SidePulse…").font(.caption).foregroundStyle(.secondary)
+            } else {
+                Text(controller.driveStatus.label).font(.caption).foregroundStyle(.secondary)
+                if controller.driveStatus != .hidden && controller.driveStatus != .visible {
+                    Button("Retry") { controller.checkDrive() }
+                }
+            }
+        }.padding(.horizontal, 18).frame(height: 42)
+    }
+
+    private var agentPanel: some View {
+        HStack(spacing: 14) {
+            VStack(alignment: .leading, spacing: 4) {
+                Toggle("Receive local agent and custom events", isOn: $form.draft.agentEvents)
+                HStack(spacing: 5) {
+                    Circle().fill(controller.listening ? Color.green : Color.secondary).frame(width: 7, height: 7)
+                    Text(receiverStatus)
+                    Text("·")
+                    Text(controller.hookState.rawValue)
+                }.font(.caption).foregroundStyle(.secondary)
+                Text(controller.testStatus ?? controller.lastHook.map { "Last hook · " + $0 }
+                        ?? "Local Codex hooks only. Work Cloud does not send these events.")
+                    .font(.caption).lineLimit(1).foregroundStyle(.secondary)
+            }
+            Spacer()
+            Button(controller.hookState == .installed ? "Review Setup…" : "Set Up Codex…") {
+                controller.setupHooks()
+            }
+            .help("Local Codex only. Cloud-coordinated ChatGPT Work sessions do not run these commands.")
+            Button("Test Agent Events") { controller.testAgentEvents() }
+                .disabled(!controller.listening || !draft.agentEvents || controller.testing)
+                .help("Test the local sender and preview the saved working and completion rules for three seconds each.")
+        }
+        .padding(.horizontal, 18).frame(height: 78)
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            controller.refreshHookStatus()
+        }
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
@@ -315,15 +372,22 @@ struct LightingEditor: View {
                     .lineLimit(1).foregroundStyle(.secondary).font(.caption)
                 }
                 Spacer()
-                Toggle(
-                    "SidePulse",
-                    isOn: Binding(
-                        get: { controller.prefs.enabled },
-                        set: { on in
-                            controller.setEnabled(on)
-                            draft.enabled = on
-                        })
-                ).toggleStyle(.switch).help("Applies immediately, independently of sleep prevention")
+                Toggle(isOn: Binding(
+                    get: { controller.prefs.enabled },
+                    set: { on in
+                        controller.setEnabled(on)
+                        draft.enabled = on
+                    })
+                ) {
+                    VStack(alignment: .trailing, spacing: 3) {
+                        Text("SidePulse default").fontWeight(.medium)
+                        Text("Applies now and in future sessions")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                .toggleStyle(.switch)
+                .fixedSize()
+                .help("This switch saves immediately, even if you click Cancel. It does not change sleep settings.")
             }.padding(.horizontal, 18).frame(height: 68)
             Divider()
             HStack(spacing: 0) {
@@ -349,9 +413,11 @@ struct LightingEditor: View {
                 }
             }.frame(height: 490)
             Divider()
+            drivePanel
+            Divider()
+            agentPanel
+            Divider()
             HStack {
-                Toggle("Receive local agent and custom events", isOn: $form.draft.agentEvents)
-                    .help("Requires an event sender. See START-HERE.md for optional Codex hooks.")
                 Button {
                     form.confirmReset = true
                 } label: {

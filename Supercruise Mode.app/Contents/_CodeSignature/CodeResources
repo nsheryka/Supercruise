@@ -3,9 +3,22 @@
 <plist version="1.0">
 <dict>
 	<key>files</key>
-	<dict/>
+	<dict>
+		<key>Resources/Codex-hooks.example.json</key>
+		<data>
+		WBl9Rob+2mefOVy9tRv3OehLaFk=
+		</data>
+	</dict>
 	<key>files2</key>
-	<dict/>
+	<dict>
+		<key>Resources/Codex-hooks.example.json</key>
+		<dict>
+			<key>hash2</key>
+			<data>
+			mrxvfEtKihtASR6t4gf7kf8j0ws267cjxwhWm4uWkOk=
+			</data>
+		</dict>
+	</dict>
 	<key>rules</key>
 	<dict>
 		<key>^Resources/</key>

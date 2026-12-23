@@ -41,7 +41,8 @@ private final class Supercruise: NSObject, NSApplicationDelegate, NSMenuDelegate
     private func promptForManualLaunch() {
         guard !receivedURL else { return }
         let alert = NSAlert()
-        alert.messageText = "Supercruise Mode 0.4.0"
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+        alert.messageText = "Supercruise Mode" + (version.map { " " + $0 } ?? "")
         alert.informativeText = "Keep this Mac awake when the lid closes. Use the red menu bar badge or your shortcut to turn it off."
         alert.addButton(withTitle: "Turn On")
         alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
@@ -162,12 +163,9 @@ private final class Supercruise: NSObject, NSApplicationDelegate, NSMenuDelegate
         let response = await Task.detached { newSession.startupResponse() }.value
         guard response == "ready" else {
             let details = response.isEmpty ? "The sleep monitor exited before startup." : response
-            newSession.end()
-            if domain.sleepDisabled == true && newSession.healthy {
-                stop(reason: .guardLost)
-            } else {
-                failStart(details)
-            }
+            // Only a ready watchdog transfers recovery responsibility to the app.
+            // Before then it handles its own cleanup on EOF, even if startup timed out.
+            failStart(details)
             return
         }
         for _ in 0..<40 {
@@ -199,6 +197,7 @@ private final class Supercruise: NSObject, NSApplicationDelegate, NSMenuDelegate
         let center = NSWorkspace.shared.notificationCenter
         center.addObserver(self, selector: #selector(displaySlept), name: NSWorkspace.screensDidSleepNotification, object: nil)
         center.addObserver(self, selector: #selector(displayWoke), name: NSWorkspace.screensDidWakeNotification, object: nil)
+        center.addObserver(self, selector: #selector(systemWoke), name: NSWorkspace.didWakeNotification, object: nil)
         let timer = Timer(timeInterval: 1, target: self, selector: #selector(sample), userInfo: nil, repeats: true)
         timer.tolerance = 0.15
         RunLoop.main.add(timer, forMode: .common)
@@ -219,6 +218,8 @@ private final class Supercruise: NSObject, NSApplicationDelegate, NSMenuDelegate
             _ = lid.sample(closed: true, display: .asleep, time: ProcessInfo.processInfo.systemUptime)
         }
     }
+
+    @objc private func systemWoke() { lights.didWake() }
 
     @objc private func displayWoke() {
         if domain.lidClosed == true { lid.observedWake() }
@@ -395,6 +396,7 @@ private struct SupercruiseApp {
     @MainActor
     static func main() {
         if LightSignal.run(CommandLine.arguments) { return }
+        DriveVisibility.runWorker(CommandLine.arguments)
         let app = NSApplication.shared
         let delegate = Supercruise()
         app.setActivationPolicy(.accessory)

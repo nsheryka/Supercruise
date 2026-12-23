@@ -1,0 +1,69 @@
+#!/bin/zsh -f
+set -euo pipefail
+cd -- "${0:A:h}"
+mode=${1:-test}
+[[ "$mode" == test || "$mode" == release ]] || { print -u2 'Usage: ./build.sh [test|release]'; exit 2; }
+
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/supercruise.XXXXXXXX")
+trap 'rm -rf -- "$tmp"' EXIT
+export CLANG_MODULE_CACHE_PATH="${CLANG_MODULE_CACHE_PATH:-$tmp/modules}"
+version=$(plutil -extract CFBundleShortVersionString raw -o - Source/Info.plist)
+build=$(plutil -extract CFBundleVersion raw -o - Source/Info.plist)
+[[ "$version" =~ '^[0-9]+\.[0-9]+\.[0-9]+$' && "$build" =~ '^[0-9]+$' ]] || exit 1
+name="Supercruise-$version"
+root="$tmp/$name"
+bundle="Supercruise Mode.app"
+app="$root/$bundle"
+exe="$app/Contents/MacOS/Supercruise"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+cp Source/Info.plist "$app/Contents/"
+cp Codex-hooks.example.json "$app/Contents/Resources/"
+plutil -convert xml1 -o - Codex-hooks.example.json >/dev/null
+for cmd in *.command; do zsh -n "$cmd"; done
+swiftc -parse-as-library -O -target arm64-apple-macosx14.0 Source/*.swift -o "$exe"
+codesign --force --sign - "$app"
+
+verify() {
+    local contents="$1/Contents"
+    codesign --verify --strict "$1"
+    cmp Source/Info.plist "$contents/Info.plist"
+    cmp Codex-hooks.example.json "$contents/Resources/Codex-hooks.example.json"
+    [[ -x "$contents/MacOS/Supercruise" &&
+       "$(plutil -extract CFBundleShortVersionString raw -o - "$contents/Info.plist")" == "$version" &&
+       "$(plutil -extract CFBundleVersion raw -o - "$contents/Info.plist")" == "$build" ]]
+}
+verify "$app"
+
+# Compile each test with the same non-entry-point sources as the app.
+sources=(Source/*.swift)
+sources=("${(@)sources:#Source/Supercruise.swift}")
+for test in Tests/*Tests.swift; do
+    print "Running ${test:t:r}"
+    swiftc -parse-as-library "$sources[@]" "$test" -o "$tmp/test"
+    if [[ "${test:t}" == SignalTests.swift ]]; then
+        "$tmp/test" "$exe"
+    else
+        "$tmp/test"
+    fi
+done
+print "Verified Supercruise $version (build $build)"
+
+if [[ "$mode" == release ]]; then
+    mkdir -p "$root/Source" "$root/Tests" Build
+    cp Source/*.swift Source/Info.plist "$root/Source/"
+    cp Tests/*.swift "$root/Tests/"
+    cp -p build.sh .gitignore START-HERE.md Codex-hooks.example.json *.command "$root/"
+    ditto -c -k --norsrc --keepParent "$root" "$tmp/$name.zip"
+    ditto -x -k "$tmp/$name.zip" "$tmp/check"
+    diff -qr "$root" "$tmp/check/$name"
+    verify "$tmp/check/$name/$bundle"
+    mv -f "$tmp/$name.zip" "Build/$name.zip"
+    print "Verified Build/$name.zip"
+fi
+if [[ -d .git ]]; then
+    missing=$(git ls-files --others --exclude-standard -- Source Tests "$bundle" build.sh .gitignore)
+    if [[ -n "$missing" ]]; then
+        print -u2 "Include these untracked files before committing:"
+        print -u2 -r -- "$missing"
+    fi
+fi

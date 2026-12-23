@@ -26,12 +26,22 @@ if [[ -e "$target" ]]; then
     fi
     exit 0
 fi
-if [[ ! -x "$app" || "$(/usr/bin/plutil -extract CFBundleShortVersionString raw -o - "/Applications/Supercruise Mode.app/Contents/Info.plist")" != "0.4.0" ]]; then
-    print 'Install Supercruise Mode 0.4.0 in Applications first.'
-    exit 1
+config="$targetdir/config.toml"
+if [[ -e "$config" || -L "$config" ]]; then
+    # Match HookSetup's table, dotted-key and inline forms. hooks.state stores trust.
+    if [[ -L "$config" || ! -f "$config" || ! -O "$config" || ! -r "$config" ]] ||
+       ! /usr/bin/awk '
+        sub(/^[[:blank:]]*(\[\[?[[:blank:]]*)?["\047]?hooks["\047]?[[:blank:]]*/, "") {
+            if (/^\.[[:blank:]]*["\047]?state["\047]?[[:blank:]]*[]=.]/) next
+            if (/^[]=.]/) exit 1
+        }
+    ' "$config"; then
+        print 'Inline hooks detected or config.toml could not be checked. Review it manually. No changes made.'
+        exit 1
+    fi
 fi
-if [[ -f "$targetdir/config.toml" ]] && /usr/bin/grep -Eq '^[[:space:]]*\[\[?[[:space:]]*hooks([.[:space:]]|\])' "$targetdir/config.toml"; then
-    print 'Inline hooks detected. Review your existing configuration manually. No changes made.'
+if [[ ! -x "$app" || "$(/usr/bin/plutil -extract CFBundleShortVersionString raw -o - "/Applications/Supercruise Mode.app/Contents/Info.plist")" != 0.4.[012345] ]]; then
+    print 'Install Supercruise Mode 0.4.0 through 0.4.5 in Applications first.'
     exit 1
 fi
 /usr/bin/plutil -convert xml1 -o - "$sample" >/dev/null

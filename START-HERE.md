@@ -1,11 +1,11 @@
-# Supercruise Mode 0.4.0
+# Supercruise Mode 0.4.5
 
 **Apple silicon · macOS 14 or later**
 
 ## Install or update
 
 1. Turn off any active session. If version 0.1.0 gave a startup error, dismiss it and quit **Supercruise** in Activity Monitor if it is still running. That version can stay open without a badge.
-2. Drag **Supercruise Mode.app** from this folder to **Applications** and choose **Replace**. Select the installed app in Finder and press **Command–I** to verify version **0.4.0**.
+2. Copy **Supercruise Mode.app** from this folder with **Command–C**. Paste it into **Applications** with **Command–V** and choose **Replace**. Select the installed app in Finder and press **Command–I** to verify version **0.4.5**.
 3. Use your existing shortcut. Leave **Run as Administrator** unchecked. If you have no shortcut yet, follow the setup instructions below.
 4. Read the permission prompt. Choose **Set Up Once** and approve the macOS administrator dialog if you want password-free toggles. The red badge appears when the power controller confirms the change.
 5. Toggle off, then on again. Verify the badge disappears and reappears without another password prompt.
@@ -17,15 +17,23 @@ This local build is ad hoc signed. If macOS blocks the download, build the app f
 This build adds independent, optional control of a single eight-LED SidePulse Pro. No vendor installer, background service, firmware upgrade, privileged SD guard or extra power authorization is needed. The master switch and agent event reception both start **off**.
 
 1. Turn on Supercruise with your usual shortcut. Click the red badge and choose **SidePulse Lighting…**. You can also open the app directly from Finder and choose **SidePulse Lighting…** while Supercruise is inactive.
-2. Pick a rule. The eight-light preview works without a card. The SidePulse switch takes effect immediately, independently of sleep control, and can also be toggled in the badge menu. Enabling writes the current saved pattern to the card. If macOS asks, allow access to removable volumes. The file `LEDS.LED` will be replaced, so keep a copy of any custom light program first.
+2. Pick a rule. The eight-light preview works without a card. The **SidePulse default** switch takes effect immediately and saves your choice for future Supercruise sessions. The badge menu changes the same setting. Neither changes sleep control or the card’s power-up animation. Enabling writes the current saved pattern to the card. If macOS asks, allow access to removable volumes. The file `LEDS.LED` will be replaced, so keep a copy of any custom light program first.
 3. Choose **Test on card · 10s** to temporarily send the selected rule, including unsaved edits. The test returns to the current saved rule on timeout, cancellation or closing the editor. A live warning overrides a test. **Save** applies your rules and event preference. **Cancel** discards these edits. Neither button reverses the immediately applied master switch.
 4. Use **+** to add, the two overlapping squares to duplicate, **−** to delete, and the arrows to reorder. Each row keeps its own event, effect, color, speed and enabled state. There is no fixed row count. For multiple rows with the same event, the highest enabled row wins. Use the checkbox to keep alternate versions ready.
 5. Select On, Off, Flash, Pulse, either horizontal direction, center out, edges to center or rainbow scroll. All animated effects have a 0.1–2.0 Hz slider in 0.1 Hz increments. One cycle is one complete pass, blink or breath. A 0.5 Hz cycle takes two seconds. The card controls timing, so frame rounding and LED brightness can differ slightly from the preview. Scroll directions follow increasing LED indices from left to right. Use the opposite option if the viewing angle reverses the strip.
 6. Use the preset chips including orange, the wheel, or precise 0–255 red, green and blue controls. The readout shows the corresponding six-digit hex color. Off and rainbow ignore the individual color.
 
+### SidePulse in Finder
+
+**Hide SidePulse drive from Finder** starts **on**, including when upgrading from 0.4.3. Open **SidePulse Lighting…** and uncheck it to show the drive again. This choice saves immediately, even if you click **Cancel**. It works independently of the lighting switch and keeps your existing rules. The status beside the checkbox reports the mount result.
+
+Supercruise checks the drive when you start a session, open the lighting editor, wake the Mac during a session or reconnect the card while the app is active. It verifies a single SidePulse Pro and briefly remounts that volume with the macOS `nobrowse` option when needed. The lights still use the mounted drive. To open it directly, press **Command–Shift–G** in Finder and enter `/Volumes/SidePulse` (or the actual volume name). Your other drives and Finder settings stay unchanged.
+
+If the drive is busy, close open files on the card and click **Retry**. Supercruise never forces an unmount. If macOS refuses the hidden mount, it tries a normal mount. If both fail, reconnect the card. The setting persists across restarts, but macOS can show the icon again after a reboot or a reconnect while Supercruise is closed. Start a session or open the lighting editor to reapply it.
+
 ### What triggers a light
 
-The badge and shortcut remain responsible for power. Supercruise sends short [LED programs](https://github.com/inteliwear/sidepulse/blob/main/LEDS_FORMAT.md) directly to the existing card file and lets the controller animate them. It reads the Pro status periodically during use. It never writes `INIT.LED`, touches firmware or blocks ejection. The app expects one writable FAT volume named SidePulse or SidePulsePro containing valid Pro status and an existing LEDS.LED. If a write fails, check the badge menu. Active sessions retry after ten seconds. A card error does not hold up the power watchdog.
+The badge and shortcut remain responsible for power. Supercruise sends short [LED programs](https://github.com/inteliwear/sidepulse/blob/main/LEDS_FORMAT.md) directly to the existing card file and lets the controller animate them. When the light program stays the same, Supercruise reads a fresh status sector about every 55 seconds. It compares the card’s uptime and identity with the previous reading and resends the current rule after a detected reset or card replacement. A system wake also triggers a refresh. A healthy check leaves an animation running. These checks cannot measure actual LED output. It never writes `INIT.LED`, touches firmware or blocks ejection. The app expects one writable FAT volume named SidePulse or SidePulsePro containing valid Pro status and an existing LEDS.LED. If a write fails, check the badge menu. Active sessions retry after ten seconds. A card error does not hold up the power watchdog.
 
 | Priority | Event | Behavior |
 | --- | --- | --- |
@@ -44,7 +52,18 @@ Firmware 1.1.17 has a [reported sleep/wake filesystem problem](https://github.co
 
 ### Optional local agent events
 
-To use the automatic Codex rules, select **Receive local agent and custom events** and save. This checkbox enables a private receiver only while both Supercruise and SidePulse are on. It does not install hooks. For a quick test with the session active, run one of the following lines at a time in Terminal.
+**Why Terminal can turn the lights blue while ChatGPT Work stays red**
+Supercruise listens for local commands. A trusted local Codex hook can send them. [Work Cloud does not run local command hooks](https://learn.chatgpt.com/docs/config-file/config-sample), even when tools run on this Mac. A workspace administrator can configure certain MCP hooks in the cloud, but Supercruise has no cloud receiver. Reinstalling local hooks will not connect a cloud-coordinated chat.
+
+1. Start Supercruise, turn on **SidePulse default**, select **Receive local agent and custom events** and click **Save**. Reopen **SidePulse Lighting…** and look for **Listening**. Both the app and local senders use the same owner-only channel, including when you start Supercruise from Shortcuts.
+2. Click **Test Agent Events**. A separate local sender checks the connection. Once the app hears back, it previews the saved working and completion rules for three seconds each, then restores the current rule. The presets pulse blue and then turn green. Safety warnings take priority. The test does not need Codex and does not count as a hook. A passing test confirms the local connection only. Check the card status separately.
+3. Choose **Set Up Codex…** from the installed copy in Applications. Review the command and select **Create Hooks** to add six user-wide commands to the app’s Codex folder, normally `~/.codex/hooks.json`. Creating hooks is separate from saving or cancelling rule edits. **Hooks configured** means the template matches. Codex still needs your approval before it runs the commands.
+4. Restart your local Codex sessions. Review the commands in **Settings → Hooks** in the desktop app or `/hooks` in the terminal. Trust only the commands you recognize. Ask the local client to work for several seconds. Look for **Last hook** with the current time, then **Task completed**. A short turn can finish between samples and skip the visible blue phase.
+5. Test each client separately. The app keeps only the most recent hook label and time in memory and cannot identify which client sent it.
+
+**Existing configuration and removal.** Neither installer overwrites existing hooks. If you use inline commands or other definitions, merge the entries from `Codex-hooks.example.json` into the matching arrays without duplicating commands. If a client uses a custom `CODEX_HOME`, check its path against the one shown by setup. To remove the unchanged default file, run **Codex Events.command** from this folder and type `REMOVE`. If you merged hooks, remove only the Supercruise entries. Restart local sessions after changes. Turning the receiver off alone leaves the commands installed. See the [Codex hooks guide](https://developers.openai.com/codex/hooks/).
+
+**Manual signals.** For a quick test with the session active, run one of the following lines at a time in Terminal.
 
 ```sh
 sc="/Applications/Supercruise Mode.app/Contents/MacOS/Supercruise"
@@ -57,11 +76,7 @@ sc="/Applications/Supercruise Mode.app/Contents/MacOS/Supercruise"
 "$sc" --event custom build
 ```
 
-**Codex CLI setup** is separate and optional. After replacing the app in Applications, double-click **Codex Events.command**. Review the proposed commands and type `ADD` only if you want user-wide hooks. This helper creates a new owner-only `~/.codex/hooks.json`, refuses to overwrite an existing configuration, and leaves config.toml and trust decisions alone. Restart local Codex and review the exact commands in `/hooks`. To remove the unchanged file later, run the helper again and type `REMOVE` before deleting the app. If you already have hooks, merge the entries from `Codex-hooks.example.json` into the matching arrays manually, preserving unrelated hooks. You can scope hooks to a trusted project instead. See the [Codex hooks guide](https://developers.openai.com/codex/hooks/).
-
 Once configured, Codex invokes the short-lived sender for each selected event, including when lighting is off. Hook JSON can contain sensitive data. The command reads it in memory, decodes only the event and session ID, and drops payloads over 4 MiB. Only the status and a shortened hash of the session ID enter the owner-only local pipe. Custom keys are sent as entered. No prompts, tool results, session history or event logs are saved. Settings are saved locally in the app’s user defaults. No network access is required. Events sent before the listener starts are missed. Stale sessions expire after an hour without updates. Use **Clear Agent Status** in the badge menu to reset them.
-
-ChatGPT Work Mode, cloud tasks and other clients may not emit these local events. The strip cannot confirm progress for clients without a sender. An inactive Mac cannot receive new events.
 
 ## What Set Up Once authorizes
 
@@ -117,13 +132,22 @@ Supercruise prevents system sleep until you stop it or a safeguard ends the sess
 - A separate watchdog restores the sleep setting if the app exits unexpectedly or stops checking in for about 30 seconds. The app and watchdog run only during a session. The watchdog uses a lock in your account’s temporary folder to prevent overlapping sessions.
 - If system sleep was already disabled, the app declines to start. After a failed restore, use the badge to retry. If a hard shutdown interrupted both processes, run `pmset -g` in Terminal. If you see `SleepDisabled 1` from Supercruise, run `sudo pmset -a disablesleep 0` to restore normal sleep.
 
+## Test and package
+
+Run `./build.sh` from the repository to compile and verify the app and run all six suites. Tests use simulated power commands, simulated remounts and isolated event pipes. They do not change live power settings or write to a real SidePulse.
+
+Run `./build.sh release` to also package the signed app, source, tests, setup commands and documentation in `Build/Supercruise-0.4.5.zip`. The script extracts and checks the archive before publishing it locally. It leaves the installed app and the repository app alone. Check the untracked-file warning before committing.
+
+The watchdog arms its exit handler before changing power settings and only restores sleep after a successful change. A separate short-lived copy of the executable handles Finder visibility. It waits for macOS to complete the unmount and remount, even if the main app exits. If macOS stalls, LED writes wait behind the pending operation. Power monitoring and restoration remain independent.
+
 ## Build locally
 
 From the expanded folder in Terminal, with Xcode command-line tools installed, run the following. It creates a fresh app in a separate build directory. Move that app into Applications.
 
 ```sh
 bundle="Build/Supercruise Mode.app"
-mkdir -p "$bundle/Contents/MacOS"
+mkdir -p "$bundle/Contents/MacOS" "$bundle/Contents/Resources"
+cp Codex-hooks.example.json "$bundle/Contents/Resources/"
 cp Source/Info.plist "$bundle/Contents/Info.plist"
 swiftc -parse-as-library -O -target arm64-apple-macosx14.0 \
     Source/*.swift -o "$bundle/Contents/MacOS/Supercruise"

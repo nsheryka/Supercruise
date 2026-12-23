@@ -154,33 +154,35 @@ struct LightPreferences: Codable, Equatable {
 
 struct LightEvents {
     private var agents = [String: (Meaning, TimeInterval)]()
-    private var notice: (Meaning, String, TimeInterval)?
+    private var completion: (event: Meaning, expires: TimeInterval)?
+    private var custom: (key: String, expires: TimeInterval)?
     var warning = false
     var closed = false
     mutating func receive(_ event: Meaning, key: String, now: TimeInterval) {
         switch event {
         case .waiting, .working:
             agents[key] = (event, now)
-            notice = nil
+            completion = nil
         case .error, .done:
             agents.removeValue(forKey: key)
-            notice = (event, "", now + 10)
-        case .custom: notice = (.custom, key, now + 10)
+            completion = (event, now + 10)
+        case .custom: custom = (key, now + 10)
         default: break
         }
     }
     mutating func clearAgents() {
         agents.removeAll()
-        notice = nil
+        completion = nil
+        custom = nil
     }
     mutating func current(_ prefs: LightPreferences, now: TimeInterval) -> LightRule? {
         agents = agents.filter { now - $0.value.1 < 3600 }
         if warning, let rule = prefs.match(.warning) { return rule }
-        if let n = notice, n.2 > now, n.0 == .custom, let rule = prefs.match(.custom, n.1) { return rule }
+        if let custom, custom.expires > now, let rule = prefs.match(.custom, custom.key) { return rule }
         if agents.values.contains(where: { $0.0 == .waiting }), let rule = prefs.match(.waiting) { return rule }
         if agents.count > 1, let rule = prefs.match(.multiple) { return rule }
         if !agents.isEmpty, let rule = prefs.match(.working) { return rule }
-        if let n = notice, n.2 > now, let rule = prefs.match(n.0, n.1) { return rule }
+        if let completion, completion.expires > now, let rule = prefs.match(completion.event) { return rule }
         if closed, let rule = prefs.match(.closed) { return rule }
         return prefs.match(.active)
     }
