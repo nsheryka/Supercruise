@@ -269,6 +269,20 @@ struct LightingEditor: View {
                         TextField("build", text: rule.custom)
                     }
                 }
+                if item.meaning == .done {
+                    GridRow {
+                        Text("Duration").foregroundStyle(.secondary)
+                        HStack(spacing: 6) {
+                            TextField("Duration in seconds", value: rule.completionDuration, format: .number)
+                                .monospacedDigit().frame(width: 54).multilineTextAlignment(.trailing)
+                            Stepper("Duration in seconds", value: rule.completionDuration, in: LightRule.completionRange)
+                                .labelsHidden()
+                            Text("seconds")
+                            Text("(1–600)").foregroundStyle(.secondary)
+                        }
+                        .help("How long the completion light stays on unless another task or higher-priority rule takes over.")
+                    }
+                }
                 GridRow {
                     Text("Mode").foregroundStyle(.secondary)
                     Picker("Mode", selection: rule.mode) {

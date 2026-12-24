@@ -52,7 +52,7 @@ if [[ "$mode" == release ]]; then
     mkdir -p "$root/Source" "$root/Tests" Build
     cp Source/*.swift Source/Info.plist "$root/Source/"
     cp Tests/*.swift "$root/Tests/"
-    cp -p build.sh .gitignore START-HERE.md Codex-hooks.example.json *.command "$root/"
+    cp -p build.sh .gitignore README.md START-HERE.md Codex-hooks.example.json *.command "$root/"
     ditto -c -k --norsrc --keepParent "$root" "$tmp/$name.zip"
     ditto -x -k "$tmp/$name.zip" "$tmp/check"
     diff -qr "$root" "$tmp/check/$name"
@@ -61,7 +61,7 @@ if [[ "$mode" == release ]]; then
     print "Verified Build/$name.zip"
 fi
 if [[ -d .git ]]; then
-    missing=$(git ls-files --others --exclude-standard -- Source Tests "$bundle" build.sh .gitignore)
+    missing=$(git ls-files --others --exclude-standard -- Source Tests "$bundle" build.sh .gitignore README.md)
     if [[ -n "$missing" ]]; then
         print -u2 "Include these untracked files before committing:"
         print -u2 -r -- "$missing"

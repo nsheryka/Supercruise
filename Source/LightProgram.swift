@@ -75,6 +75,16 @@ struct LightRule: Codable, Identifiable, Equatable {
     var hz: Double = 1
     var enabled = true
     var custom = "build"
+    // Older saved rules have no duration field.
+    var completionSeconds: Int?
+    static let completionRange = 1...600
+    private static func boundedDuration(_ seconds: Int) -> Int {
+        min(completionRange.upperBound, max(completionRange.lowerBound, seconds))
+    }
+    var completionDuration: Int {
+        get { Self.boundedDuration(completionSeconds ?? 10) }
+        set { completionSeconds = Self.boundedDuration(newValue) }
+    }
     var title: String { meaning == .custom ? custom : meaning.title }
     var rate: Double { hz.isFinite ? min(2, max(0.1, hz)) : 1 }
     var period: Int { Int((1000 / rate).rounded()) }

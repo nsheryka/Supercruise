@@ -1,20 +1,22 @@
-# Supercruise Mode 0.4.6
+# Supercruise Mode 0.4.7
 
 **Apple silicon · macOS 14 or later**
 
 ## Install or update
 
 1. Turn off any active session. If version 0.1.0 gave a startup error, dismiss it and quit **Supercruise** in Activity Monitor if it is still running. That version can stay open without a badge.
-2. Copy **Supercruise Mode.app** from this folder with **Command–C**. Paste it into **Applications** with **Command–V** and choose **Replace**. Select the installed app in Finder and press **Command–I** to verify version **0.4.6**.
+2. Copy **Supercruise Mode.app** from this folder with **Command–C**. Paste it into **Applications** with **Command–V** and choose **Replace**. Select the installed app in Finder and press **Command–I** to verify version **0.4.7**.
 3. Use your existing shortcut. Leave **Run as Administrator** unchecked. If you have no shortcut yet, follow the setup instructions below.
 4. Read the permission prompt. Choose **Set Up Once** and approve the macOS administrator dialog if you want password-free toggles. The red badge appears when the power controller confirms the change.
 5. Toggle off, then on again. Verify the badge disappears and reappears without another password prompt.
 
 This local build is ad hoc signed. If macOS blocks the download, build the app from the included source using the instructions below.
 
-## What's new in 0.4.6
+## What's new in 0.4.7
 
-The red badge menu and **SidePulse Lighting…** now open **Agent Activity…**. Upgrading from 0.4.5 preserves your lighting rules, hook commands and Finder preference. The new interrupted-task preset flashes cyan. If your six local commands already work, leave them installed.
+Open **SidePulse Lighting…**, select **Task completed**, set **Duration** to 1–600 seconds, and click **Save**. Existing rules default to 10 seconds. If you have multiple completion rules, the first enabled one sets both the pattern and its duration. The duration controls how long the pattern runs. **Frequency** controls the speed of each animation cycle.
+
+New work replaces the completion light. Higher-priority rules can override it while the timer continues. **Test on card** still previews for 10 seconds and **Test Agent Events** previews each stage for 3 seconds. To check the saved duration, finish a real task or send the manual `done` signal below. Your existing shortcut and Codex hooks need no changes.
 
 ## SidePulse Pro lighting
 
@@ -46,7 +48,7 @@ The badge and shortcut remain responsible for power. Supercruise sends short [LE
 | 3 | Agent awaiting input | A received PermissionRequest takes priority over multiple agents. A different turn cannot dismiss it. An ordinary chat question may send no event. |
 | 4 | Multiple agents working | Two or more active identities. Different turns can share a session. Identical session and turn pairs count as one. |
 | 5 | Agent working | A prompt or tool event for an active session. |
-| 6 | Task completed, interrupted or failed | Ten seconds when no other work takes priority. Stop indicates a turn ended. Interrupt has a separate cyan preset. The six standard commands do not report a definitive failure. Orange requires an explicit error signal or a sender that supplies StopFailure. |
+| 6 | Task completed, interrupted or failed | Task completed uses its saved duration (default 10 seconds). Interrupted and failed tasks display for 10 seconds. Stop indicates a turn ended. Interrupt has a separate cyan preset. The six standard commands do not report a definitive failure. Orange requires an explicit error signal or a sender that supplies StopFailure. |
 | 7 | Lid closed | Optional additional event while the session continues with the lid closed. |
 | 8 | Supercruise active | Default while the red badge is on. |
 
@@ -150,7 +152,7 @@ Supercruise prevents system sleep until you stop it or a safeguard ends the sess
 
 Run `./build.sh` from the repository to compile and verify the app and run all seven suites. Tests use simulated power commands, simulated remounts and isolated event pipes. They do not change live power settings or write to a real SidePulse.
 
-Run `./build.sh release` to also package the signed app, source, tests, setup commands and documentation in `Build/Supercruise-0.4.6.zip`. The script extracts and checks the archive before publishing it locally. It leaves the installed app and the repository app alone. Check the untracked-file warning before committing.
+Run `./build.sh release` to also package the signed app, source, tests, setup commands and documentation in `Build/Supercruise-0.4.7.zip`. The script extracts and checks the archive before publishing it locally. It leaves the installed app and the repository app alone. Check the untracked-file warning before committing.
 
 The watchdog arms its exit handler before changing power settings and only restores sleep after a successful change. A separate short-lived copy of the executable handles Finder visibility. It waits for macOS to complete the unmount and remount, even if the main app exits. If macOS stalls, LED writes wait behind the pending operation. Power monitoring and restoration remain independent.
 

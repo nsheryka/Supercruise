@@ -37,7 +37,7 @@ struct ActiveAgent: Identifiable {
 struct LightEvents {
     private(set) var agents = [AgentID: ActiveAgent]()
     private(set) var history = [ActivityEntry]()
-    private var completion: (event: Meaning, expires: TimeInterval, workUntil: TimeInterval)?
+    private var completion: (event: Meaning, workUntil: TimeInterval)?
     private var custom: (key: String, expires: TimeInterval)?
     var timeout: TimeInterval = 3600
     var warning = false
@@ -136,22 +136,31 @@ struct LightEvents {
             if event == .done, agents.isEmpty, let previous, previous.state == .working {
                 workUntil = max(now, previous.started + 1)
             }
-            completion = (event, workUntil + 10, workUntil)
+            completion = (event, workUntil)
         default: break
         }
     }
 
     mutating func current(_ prefs: LightPreferences, now: TimeInterval) -> LightRule? {
         expire(now: now)
+        var terminalRule: LightRule?
+        if let completion {
+            let rule = prefs.match(completion.event)
+            let seconds = completion.event == .done ? (rule?.completionDuration ?? 10) : 10
+            if now >= completion.workUntil + TimeInterval(seconds) {
+                self.completion = nil
+            } else if now < completion.workUntil {
+                terminalRule = prefs.match(.working) ?? rule
+            } else {
+                terminalRule = rule
+            }
+        }
         if warning, let rule = prefs.match(.warning) { return rule }
         if let custom, custom.expires > now, let rule = prefs.match(.custom, custom.key) { return rule }
         if waiting > 0, let rule = prefs.match(.waiting) { return rule }
         if agents.count > 1, let rule = prefs.match(.multiple) { return rule }
         if !agents.isEmpty, let rule = prefs.match(.working) { return rule }
-        if let completion, completion.expires > now {
-            if completion.workUntil > now, let rule = prefs.match(.working) { return rule }
-            if let rule = prefs.match(completion.event) { return rule }
-        }
+        if let terminalRule { return terminalRule }
         if closed, let rule = prefs.match(.closed) { return rule }
         return prefs.match(.active)
     }
@@ -169,7 +178,7 @@ struct LightEvents {
             return agents.count > 1 ? "No enabled multiple-agent rule. Showing work." : "One active identity has reported work."
         case .interrupted: return "A turn was interrupted."
         case .error: return "The sender reported a failure."
-        case .done: return "A turn ended and no other work takes priority."
+        case .done: return "A turn ended. Completion duration is \(rule.completionDuration) s."
         case .closed: return "Lid closed. No higher-priority rule matched."
         case .active: return "Supercruise is running. No higher-priority rule matched."
         case .inactive: return "Supercruise is inactive."

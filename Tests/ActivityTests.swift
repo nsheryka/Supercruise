@@ -1,7 +1,52 @@
 import Foundation
 
 @main struct ActivityTests {
+    static func completionTiming() throws {
+        var prefs = LightPreferences()
+        var events = LightEvents()
+        func at(_ time: TimeInterval) -> Meaning? { events.current(prefs, now: time)?.meaning }
+        let original = prefs.match(.done)!
+        let legacy = try JSONEncoder().encode(original)
+        precondition(!String(decoding: legacy, as: UTF8.self).contains("completionSeconds"))
+        let decoded = try JSONDecoder().decode(LightRule.self, from: legacy)
+        precondition(decoded.completionDuration == 10)
+        var first = LightRule(meaning: .done, mode: .pulse, color: RGB(0x030609))
+        first.completionDuration = 0
+        precondition(first.completionDuration == 1)
+        first.completionDuration = 999
+        precondition(first.completionDuration == 600)
+        first.completionDuration = 35
+        prefs.rules.insert(first, at: 0)
+        prefs = try JSONDecoder().decode(LightPreferences.self, from: JSONEncoder().encode(prefs))
+        precondition(prefs.match(.done)?.completionDuration == 35)
+        events.receive(.done, key: "a", now: 0)
+        precondition(at(34.99) == .done && at(35) == .active)
+        prefs.rules[0].enabled = false
+        events.receive(.done, key: "a", now: 40)
+        precondition(at(49.99) == .done && at(50) == .active)
+        prefs.rules[0].enabled = true
+        precondition(at(51) == .active)
+        prefs.rules[0].completionDuration = 2
+        events.receive(.working, key: "a", now: 60)
+        events.receive(.done, key: "a", now: 60)
+        precondition(at(60) == .working && at(61) == .done && at(62.99) == .done && at(63) == .active)
+        for outcome in [Meaning.interrupted, .error] {
+            events.receive(outcome, key: "a", now: 70)
+            precondition(at(79.99) == outcome && at(80) == .active)
+        }
+        events.receive(.done, key: "a", now: 90)
+        events.warning = true
+        precondition(at(91) == .warning)
+        events.warning = false
+        precondition(at(92) == .active)
+        events.receive(.done, key: "a", now: 100)
+        events.receive(.working, key: "b", now: 101)
+        precondition(at(101) == .working)
+        print("PASS completion duration, old settings, duplicate priority, quick turns and other outcomes")
+    }
+
     static func main() throws {
+        try completionTiming()
         var prefs = LightPreferences()
         prefs.rules.removeAll { $0.meaning == .interrupted }
         let oldRules = prefs.rules
