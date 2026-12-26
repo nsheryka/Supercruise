@@ -1,37 +1,37 @@
-# Supercruise Mode 0.4.7
+# Supercruise Mode 0.4.8
 
 **Apple silicon · macOS 14 or later**
 
 ## Install or update
 
-1. Turn off any active session. If version 0.1.0 gave a startup error, dismiss it and quit **Supercruise** in Activity Monitor if it is still running. That version can stay open without a badge.
-2. Copy **Supercruise Mode.app** from this folder with **Command–C**. Paste it into **Applications** with **Command–V** and choose **Replace**. Select the installed app in Finder and press **Command–I** to verify version **0.4.7**.
+1. Turn off any active session. If you use a SidePulse Pro with a custom `LEDS.LED` file, back it up before starting the app. Supercruise replaces that file when it sends a light pattern.
+2. Copy **Supercruise Mode.app** from this folder with **Command–C**. Paste it into **Applications** with **Command–V** and choose **Replace**. Select the installed app in Finder and press **Command–I** to verify version **0.4.8**.
 3. Use your existing shortcut. Leave **Run as Administrator** unchecked. If you have no shortcut yet, follow the setup instructions below.
 4. Read the permission prompt. Choose **Set Up Once** and approve the macOS administrator dialog if you want password-free toggles. The red badge appears when the power controller confirms the change.
 5. Toggle off, then on again. Verify the badge disappears and reappears without another password prompt.
 
 This local build is ad hoc signed. If macOS blocks the download, build the app from the included source using the instructions below.
 
-## What's new in 0.4.7
-
-Open **SidePulse Lighting…**, select **Task completed**, set **Duration** to 1–600 seconds, and click **Save**. Existing rules default to 10 seconds. If you have multiple completion rules, the first enabled one sets both the pattern and its duration. The duration controls how long the pattern runs. **Frequency** controls the speed of each animation cycle.
-
-New work replaces the completion light. Higher-priority rules can override it while the timer continues. **Test on card** still previews for 10 seconds and **Test Agent Events** previews each stage for 3 seconds. To check the saved duration, finish a real task or send the manual `done` signal below. Your existing shortcut and Codex hooks need no changes.
-
 ## SidePulse Pro lighting
 
-This build adds independent, optional control of a single eight-LED SidePulse Pro. No vendor installer, background service, firmware upgrade, privileged SD guard or extra power authorization is needed. The master switch and agent event reception both start **off**.
+Supercruise can control one eight-LED SidePulse Pro. The accessory is optional. Lighting and local event reception start **on**. Codex hook installation requires separate confirmation. No vendor installer, background service, firmware upgrade or extra power authorization is needed.
 
 1. Turn on Supercruise with your usual shortcut. Click the red badge and choose **SidePulse Lighting…**. You can also open the app directly from Finder and choose **SidePulse Lighting…** while Supercruise is inactive.
-2. Pick a rule. The eight-light preview works without a card. The **SidePulse default** switch takes effect immediately and saves your choice for future Supercruise sessions. The badge menu changes the same setting. Neither changes sleep control or the card’s power-up animation. Enabling writes the current saved pattern to the card. If macOS asks, allow access to removable volumes. The file `LEDS.LED` will be replaced, so keep a copy of any custom light program first.
+2. Pick a rule. The eight-light preview works without a card. The **SidePulse default** switch takes effect immediately and saves your choice for future Supercruise sessions. The badge menu changes the same setting. Neither changes sleep control or the card’s power-up animation. Enabling writes the current saved pattern to the card. If macOS asks, allow access to removable volumes. To keep your own light program, turn the switch off before connecting the card.
 3. Choose **Test on card · 10s** to temporarily send the selected rule, including unsaved edits. The test returns to the current saved rule on timeout, cancellation or closing the editor. A live warning overrides a test. **Save** applies your rules and event preference. **Cancel** discards these edits. Neither button reverses the immediately applied master switch.
 4. Use **+** to add, the two overlapping squares to duplicate, **−** to delete, and the arrows to reorder. Each row keeps its own event, effect, color, speed and enabled state. There is no fixed row count. For multiple rows with the same event, the highest enabled row wins. Use the checkbox to keep alternate versions ready.
-5. Select On, Off, Flash, Pulse, either horizontal direction, center out, edges to center or rainbow scroll. All animated effects have a 0.1–2.0 Hz slider in 0.1 Hz increments. One cycle is one complete pass, blink or breath. A 0.5 Hz cycle takes two seconds. The card controls timing, so frame rounding and LED brightness can differ slightly from the preview. Scroll directions follow increasing LED indices from left to right. Use the opposite option if the viewing angle reverses the strip.
+5. Select On, Off, Flash, Pulse, Ping Pong, either horizontal direction, center out, edges to center or rainbow scroll. All animated effects have a 0.1–2.0 Hz slider in 0.1 Hz increments. **Ping Pong** moves a single light from one end to the other and back. The default **Supercruise active** rule uses red at **0.5 Hz**, one round trip every two seconds. The card controls timing, so frame rounding and LED brightness can differ slightly from the preview. Scroll directions follow increasing LED indices from left to right. Use the opposite option if the viewing angle reverses the strip.
 6. Use the preset chips including orange, the wheel, or precise 0–255 red, green and blue controls. The readout shows the corresponding six-digit hex color. Off and rainbow ignore the individual color.
+
+### Task completed
+
+Select **Task completed**, set **Duration** to 1–600 seconds (default 10), and click **Save**. The first enabled completion rule sets both the pattern and its duration. **Frequency** controls the speed of each animation cycle.
+
+New work replaces the completion light. Higher-priority rules can override it while the timer continues. **Test on card** previews for 10 seconds and **Test Agent Events** previews each stage for 3 seconds. To check the saved duration, finish a real task or send the manual `done` signal below.
 
 ### SidePulse in Finder
 
-**Hide SidePulse drive from Finder** starts **on**, including when upgrading from 0.4.3. Open **SidePulse Lighting…** and uncheck it to show the drive again. This choice saves immediately, even if you click **Cancel**. It works independently of the lighting switch and keeps your existing rules. The status beside the checkbox reports the mount result.
+**Hide SidePulse drive from Finder** starts **on**. Open **SidePulse Lighting…** and uncheck it to show the drive again. This choice saves immediately, even if you click **Cancel**. It works independently of the lighting switch and keeps your existing rules. The status beside the checkbox reports the mount result.
 
 Supercruise checks the drive when you start a session, open the lighting editor, wake the Mac during a session or reconnect the card while the app is active. It verifies a single SidePulse Pro and briefly remounts that volume with the macOS `nobrowse` option when needed. The lights still use the mounted drive. To open it directly, press **Command–Shift–G** in Finder and enter `/Volumes/SidePulse` (or the actual volume name). Your other drives and Finder settings stay unchanged.
 
@@ -43,12 +43,12 @@ The badge and shortcut remain responsible for power. Supercruise sends short [LE
 
 | Priority | Event | Behavior |
 | --- | --- | --- |
-| 1 | Low battery or thermal warning | Starts at 20% on battery or fair thermal pressure. At 15% on battery or serious/critical heat the original power cutoff takes priority. The app attempts to send a final warning. Power restoration proceeds without waiting for the disk. |
+| 1 | Low battery or thermal warning | Starts at 20% on battery or fair thermal pressure. At 15% on battery or serious/critical heat automatic shutoff takes priority. The app attempts to send a final warning. Power restoration proceeds without waiting for the disk. |
 | 2 | Custom event | Add a custom rule and set its key, for example `build`. Matching local signals display for ten seconds. |
 | 3 | Agent awaiting input | A received PermissionRequest takes priority over multiple agents. A different turn cannot dismiss it. An ordinary chat question may send no event. |
 | 4 | Multiple agents working | Two or more active identities. Different turns can share a session. Identical session and turn pairs count as one. |
 | 5 | Agent working | A prompt or tool event for an active session. |
-| 6 | Task completed, interrupted or failed | Task completed uses its saved duration (default 10 seconds). Interrupted and failed tasks display for 10 seconds. Stop indicates a turn ended. Interrupt has a separate cyan preset. The six standard commands do not report a definitive failure. Orange requires an explicit error signal or a sender that supplies StopFailure. |
+| 6 | Task completed, interrupted or failed | Task completed uses its saved duration (default 10 seconds). Interrupted and failed tasks display for 10 seconds. A normal Stop triggers the rainbow completion pattern. Cancelling an active main turn in a client that sends Interrupt triggers a cyan flash. Waiting for permission and idle expiry do not count as interruptions. The six standard commands do not report a definitive failure. Orange requires an explicit error signal or a sender that supplies StopFailure. |
 | 7 | Lid closed | Optional additional event while the session continues with the lid closed. |
 | 8 | Supercruise active | Default while the red badge is on. |
 
@@ -61,18 +61,20 @@ Firmware 1.1.17 has a [reported sleep/wake filesystem problem](https://github.co
 Supercruise responds to events received on this Mac. Which hooks reach it depends on the client and execution mode. A desktop window alone does not guarantee that the chat runs local hooks. [Cloud-coordinated Work tasks](https://learn.chatgpt.com/docs/config-file/config-sample) can use local tools without running local command hooks.
 
 1. Start Supercruise, turn on **SidePulse default**, select **Receive local agent and custom events** and click **Save**. Reopen **SidePulse Lighting…** and look for **Listening**. Both the app and local senders use the same owner-only channel, including when you start Supercruise from Shortcuts.
-2. Click **Test Agent Events**. A separate local sender checks the connection. Once the app hears back, it previews the saved working and completion rules for three seconds each, then restores the current rule. The presets pulse blue and then turn green. Safety warnings take priority. The test does not need Codex and does not count as a hook. The test reports sender receipt and card writes separately. A confirmed write means the card accepted the program. It cannot verify physical light output.
-3. Choose **Set Up Codex…** from the installed copy in Applications. Review the command and select **Create Hooks** to add six user-wide commands to the app’s Codex folder, normally `~/.codex/hooks.json`. Creating hooks is separate from saving or cancelling rule edits. **Hooks configured** means the template matches. Codex still needs your approval before it runs the commands.
+2. Click **Test Agent Events**. A separate local sender checks the connection. Once the app hears back, it previews the saved working and completion rules for three seconds each, then restores the current rule. The defaults scroll green from the center outward, then scroll a rainbow. Safety warnings take priority. The test does not need Codex and does not count as a hook. The test reports sender receipt and card writes separately. A confirmed write means the card accepted the program. It cannot verify physical light output.
+3. Choose **Set Up Codex…** from the installed copy in Applications. Review the command and select **Create Hooks** to add six user-wide commands to the app’s Codex folder, normally `~/.codex/hooks.json`. Creating hooks is separate from saving or cancelling rule edits. When the hook file matches the template, the button changes to **Review Setup…**. If other hooks exist, follow the manual merge instructions below. Codex still needs your approval before it runs the commands.
 4. Restart your local Codex sessions. Review the commands in **Settings → Hooks** in the desktop app or `/hooks` in the terminal. Trust only the commands you recognize. Ask the local client to work for several seconds. Look for **Last hook** with the current time, then **Task completed**. When work and completion arrive together, the working rule gets a brief display interval before completion. Warnings and higher-priority activity still take precedence.
 5. Open **Agent Activity…** to compare clients or troubleshoot missing events.
 
 ### Diagnose two windows
 
 1. Open **Agent Activity…** from the badge. Confirm **Listening**. Use **Clear History** for a fresh event list. It leaves current activity intact. **Clear Agent Status** instead resets active and temporary light states without cancelling any actual work.
-2. Start a longer task in window A. Look for **UserPromptSubmit** or **PreToolUse**. Start another in B before A finishes. Compare **Session** and **Turn**. Different complete pairs count separately, even with a shared session. With the presets, two working agents select purple.
+2. Start a longer task in window A. Look for **UserPromptSubmit** or **PreToolUse**. Start another in B before A finishes. Compare **Session** and **Turn**. Different complete pairs count separately, even with a shared session. With the defaults, two working agents scroll blue from the edges toward the center.
 3. Leave a permission prompt open. Look for **PermissionRequest**. The affected row should read **Awaiting input** and the selected rule should be amber. Another turn can keep working. For the waiting turn, PreToolUse alone keeps the wait active. PostToolUse, a new prompt or a terminal event can end it.
 4. If only one window adds rows, check its counterpart’s hook configuration and execution mode. If a prompt adds no PermissionRequest row, Supercruise has no permission signal for that prompt. If both windows have the same pair, the app cannot distinguish them. Source labels are hints from the sender environment. **Local hook** means the client was not identified.
-5. **Missing** means no session ID arrived. A turn alone can still distinguish work. A dash in **Turn** means no turn ID was supplied. When both are missing, otherwise unidentified events share a fallback. **Ambiguous ID** means an incomplete event matched several active turns and was ignored. **Expire after** saves immediately and controls how long idle agents stay active, from 1 to 120 minutes, default 60.
+5. **Missing** means no session ID arrived. A turn alone can still distinguish work. A dash in **Turn** means no turn ID was supplied. When both are missing, otherwise unidentified events share a fallback. **Ambiguous ID** means an incomplete event matched several active turns and was ignored.
+
+**Expire after** saves immediately. Choose **15 min**, **30 min**, **1 hr** (default), **2 hr**, **4 hr**, **8 hr** or **24 hr**. Each agent’s timer restarts when Supercruise receives another activity event for it. If the timer runs out, Supercruise removes that agent from the active list and updates the lights. Expiry does not cancel the task.
 
 The top section shows the selected rule and why it won, with hardware confirmation separate from the selection. The active table counts up to 128 concurrent identities. The newest 100 events appear in memory, including self-test results and expiry. Clear History removes the recent list. Active rows keep their latest event until cleared or expired. Switching off reception or ending Supercruise clears both.
 
@@ -152,7 +154,7 @@ Supercruise prevents system sleep until you stop it or a safeguard ends the sess
 
 Run `./build.sh` from the repository to compile and verify the app and run all seven suites. Tests use simulated power commands, simulated remounts and isolated event pipes. They do not change live power settings or write to a real SidePulse.
 
-Run `./build.sh release` to also package the signed app, source, tests, setup commands and documentation in `Build/Supercruise-0.4.7.zip`. The script extracts and checks the archive before publishing it locally. It leaves the installed app and the repository app alone. Check the untracked-file warning before committing.
+Run `./build.sh release` to also package the signed app, source, tests, setup commands and documentation in `Build/Supercruise-0.4.8.zip`. The script extracts and checks the archive before publishing it locally. It leaves the installed app and the repository app alone. Check the untracked-file warning before committing.
 
 The watchdog arms its exit handler before changing power settings and only restores sleep after a successful change. A separate short-lived copy of the executable handles Finder visibility. It waits for macOS to complete the unmount and remount, even if the main app exits. If macOS stalls, LED writes wait behind the pending operation. Power monitoring and restoration remain independent.
 

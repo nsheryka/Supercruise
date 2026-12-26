@@ -77,6 +77,12 @@ import AppKit
         var probes = 0
         var visibilityRequests = [Bool]()
         let notifications = NotificationCenter()
+        var prefs = LightPreferences()
+        var disabled = prefs
+        disabled.enabled = false
+        disabled.agentEvents = false
+        defaults.set(try JSONEncoder().encode(disabled), forKey: "Supercruise.lighting.v1")
+        defaults.set(5, forKey: "Supercruise.agentTimeoutMinutes")
         let lights = LightController(defaults: defaults, clock: { t }, volumeNotifications: notifications,
                                      applyVisibility: { hidden in
             visibilityRequests.append(hidden)
@@ -86,9 +92,9 @@ import AppKit
             if fail { throw DeviceError.missing }
             return CardStatus(version: "1.1.17", serial: serial, uptimeMS: uptime, sampledAt: t)
         })
-        var prefs = LightPreferences()
-        prefs.enabled = true
-        prefs.agentEvents = true
+        precondition(lights.prefs == disabled)
+        precondition(LightController.timeoutChoices == [15, 30, 60, 120, 240, 480, 1440])
+        precondition(lights.timeoutMinutes == 60 && lights.events.timeout == 3600)
         let active = prefs.match(.active)!.program
         func tick(_ advance: Int = 0, thermal: ProcessInfo.ThermalState = .nominal) async {
             t += Double(advance)
@@ -209,10 +215,11 @@ import AppKit
         precondition(writes.last == prefs.match(.done)?.program)
         await tick(1)
         precondition(writes.last == active)
-        lights.setTimeout(5)
+        lights.setTimeout(1440)
+        lights.setTimeout(5) // Removed choices cannot replace a valid selection.
         let reopened = LightController(defaults: defaults, volumeNotifications: notifications,
                                        applyVisibility: { _ in .missing }, access: { _ in throw DeviceError.missing })
-        precondition(reopened.timeoutMinutes == 5 && reopened.events.timeout == 300)
+        precondition(reopened.timeoutMinutes == 1440 && reopened.events.timeout == 86400)
         precondition(reopened.prefs.match(.done)?.completionDuration == 25)
         fail = true
         lights.setEnabled(false)

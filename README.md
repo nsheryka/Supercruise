@@ -4,9 +4,11 @@ Supercruise keeps your MacBook awake with the lid closed, even on battery. Press
 
 Requires an Apple silicon MacBook with macOS 14 or later. Keep it ventilated and turn Supercruise off before putting it in a bag.
 
+On battery, Supercruise restores normal sleep at **15% charge or less**. It also restores normal sleep if macOS reports **serious or critical heat**, even while plugged in.
+
 ## Set up Apple Shortcuts
 
-1. Copy **Supercruise Mode.app** to **Applications**.
+1. If you use a SidePulse Pro with a custom `LEDS.LED` file, back it up before starting Supercruise. Copy **Supercruise Mode.app** to **Applications**.
 2. In **Shortcuts → Settings → Advanced**, enable **Allow Running Scripts**.
 3. Double-click **Create Shortcut.command** in this folder. Type **y** and press **Return** to send the shortcut to Apple for signing. When Shortcuts opens, click **Add Shortcut**.
 4. Open **Supercruise Mode** in Shortcuts. Leave **Run as Administrator** unchecked. Open **Shortcut Details** ⓘ, click **Add Keyboard Shortcut**, and press an unused combination such as **Control–Option–Command–S**.
@@ -22,6 +24,8 @@ In Shortcuts, click **+**, name it **Supercruise Mode**, and add one **Run Shell
 
 ## Optional SidePulse Pro
 
-This eight-light accessory fits in the MacBook’s SD card slot. With local Codex events enabled, its lights show when an agent is working, waiting for permission, or finished. Click the red badge → **SidePulse Lighting…** to customize the lights. Under **Task completed**, set **Duration** in seconds and click **Save**.
+This eight-light accessory fits in the MacBook’s SD card slot. Lighting and local event reception are on by default. While Supercruise is active, a red light travels across the strip and back every two seconds. Click the red badge → **SidePulse Lighting…** to customize the lights. Under **Task completed**, set **Duration** in seconds and click **Save**.
+
+To see Codex activity, choose **Set Up Codex… → Create Hooks** in **SidePulse Lighting…**. Restart Codex and review the commands in **Settings → Hooks** or `/hooks` in Terminal. **Review Setup…** means the hooks are already configured.
 
 See [START-HERE.md](START-HERE.md) for SidePulse setup, automatic shutoff, troubleshooting, and removing the one-time authorization.

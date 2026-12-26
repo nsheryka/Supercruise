@@ -2,6 +2,26 @@ import Darwin
 import Foundation
 
 @main struct LightTests {
+    static func checkPingPong(_ rule: LightRule) {
+        let path = [0, 1, 2, 3, 4, 5, 6, 7, 6, 5, 4, 3, 2, 1, 0]
+        let rows = rule.program.split(separator: "\n")
+        precondition(rows.count == 16 && rows.first == "\(rule.color.hex) #000000" && rows.last == "repeat")
+        var elapsed = 17
+        for step in 1..<path.count {
+            let fields = rows[step].split(separator: " ")
+            precondition(fields.count == 4 && fields[3] == "linear")
+            precondition(fields[0] == "\(path[step-1]):#000000" && fields[1] == "\(path[step]):\(rule.color.hex)")
+            precondition(fields[2].hasSuffix("ms"))
+            let ms = Int(fields[2].dropLast(2))!
+            precondition(abs(Double(ms) - Double(rule.period - 17) / 14) < 1)
+            elapsed += ms
+            let frame = rule.frame(Double(step) / 14 / rule.rate)
+            precondition(frame[path[step]] == rule.color)
+            precondition(frame.enumerated().allSatisfy { $0.offset == path[step] || $0.element == RGB(0) })
+        }
+        precondition(elapsed == rule.period)
+    }
+
     static func main() throws {
         let tmp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let fd = open(tmp.path, O_RDWR | O_CREAT | O_EXCL, 0o600)
@@ -25,6 +45,7 @@ import Foundation
                     if mode == .right || mode == .rainbow { precondition(program.contains("roll-right")) }
                     if mode == .left { precondition(program.contains("roll-left")) }
                     if mode == .pulse { precondition(program.contains(" \(rule.period - 17)ms pulse")) }
+                    if mode == .pingPong { checkPingPong(rule) }
                     try LightDevice.writeProgram(program, to: fd)
                     let copy = try Data(contentsOf: tmp)
                     precondition(copy == Data(program.utf8))
@@ -59,7 +80,12 @@ import Foundation
         }
         print("PASS \(cases) program encodings, simulated card readback, preview and direction checks")
         var prefs = LightPreferences()
-        precondition(!prefs.enabled && !prefs.agentEvents)
+        precondition(prefs.enabled && prefs.agentEvents)
+        let active = prefs.match(.active)!
+        precondition(active.mode == .pingPong && active.color == RGB(0xFF2335) && active.period == 2000)
+        precondition(active.frame(0.5) == active.frame(1.5) && active.frame(0.5)[3] == active.color.scaled(0.5))
+        precondition(prefs.match(.working)?.mode == .outward && prefs.match(.multiple)?.mode == .inward)
+        precondition(prefs.match(.done)?.mode == .rainbow && prefs.match(.done)?.completionDuration == 10)
         prefs.rules += (0..<1000).map { i in
             LightRule(meaning: .custom, mode: .on, color: RGB(i), custom: "build\(i)")
         }
@@ -102,7 +128,7 @@ import Foundation
         prefs.rules.insert(.init(meaning: .active, mode: .rainbow, color: RGB(0)), at: 0)
         precondition(prefs.match(.active)?.mode == .rainbow)
         prefs.rules[0].enabled = false
-        precondition(prefs.match(.active)?.mode == .on)
+        precondition(prefs.match(.active)?.mode == .pingPong)
         print("PASS event priority, duplicate rules, expiration and 1,009-rule persistence")
         for (hook, expected) in [
             ("UserPromptSubmit", "working"), ("PermissionRequest", "waiting"),

@@ -59,7 +59,21 @@ import Foundation
         prefs.migrate()
         precondition(prefs.rules == oldRules)
         prefs = LightPreferences()
-        print("PASS 0.4.5 migration preserves earlier rules and intentional removal")
+        let index = prefs.rules.firstIndex { $0.meaning == .active }!
+        let expected = prefs.rules
+        prefs.rules[index].mode = .right
+        prefs.ruleVersion = 2
+        var custom = prefs
+        custom.rules[index].color = RGB(0x112233)
+        custom.migrate()
+        precondition(custom.match(.active)?.mode == .right)
+        prefs.migrate()
+        precondition(prefs.rules == expected)
+        prefs.rules[index].mode = .right
+        prefs.migrate()
+        precondition(prefs.match(.active)?.mode == .right)
+        prefs = LightPreferences()
+        print("PASS rule upgrades preserve custom colors, intentional removal and later edits")
 
         var events = LightEvents()
         var now: TimeInterval = 1

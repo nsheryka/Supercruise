@@ -103,7 +103,7 @@ struct AgentActivityPanel: View {
                 Picker("Expire after", selection: Binding(get: { controller.timeoutMinutes },
                                                           set: { controller.setTimeout($0) })) {
                     ForEach(LightController.timeoutChoices, id: \.self) { minutes in
-                        Text("\(minutes) min").tag(minutes)
+                        Text(minutes < 60 ? "\(minutes) min" : "\(minutes / 60) hr").tag(minutes)
                     }
                 }.fixedSize().help("Saved immediately. Agents expire after this long without events.")
                 Button("Clear Agent Status") { controller.clearAgents() }

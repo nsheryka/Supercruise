@@ -40,8 +40,8 @@ if [[ -e "$config" || -L "$config" ]]; then
         exit 1
     fi
 fi
-if [[ ! -x "$app" || "$(/usr/bin/plutil -extract CFBundleShortVersionString raw -o - "/Applications/Supercruise Mode.app/Contents/Info.plist")" != 0.4.[01234567] ]]; then
-    print 'Install Supercruise Mode 0.4.0 through 0.4.7 in Applications first.'
+if [[ ! -x "$app" ]] || ! /usr/bin/cmp -s "$sample" "/Applications/Supercruise Mode.app/Contents/Resources/Codex-hooks.example.json"; then
+    print 'Install Supercruise Mode from this folder in Applications first.'
     exit 1
 fi
 /usr/bin/plutil -convert xml1 -o - "$sample" >/dev/null

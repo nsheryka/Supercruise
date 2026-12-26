@@ -21,7 +21,7 @@ enum Meaning: String, CaseIterable, Codable, Identifiable {
 }
 
 enum LightMode: String, CaseIterable, Codable, Identifiable {
-    case on, off, flash, pulse, right, left, outward, inward, rainbow
+    case on, off, flash, pulse, pingPong, right, left, outward, inward, rainbow
     var id: Self { self }
     var animated: Bool { self != .on && self != .off }
     var colored: Bool { self != .off && self != .rainbow }
@@ -31,6 +31,7 @@ enum LightMode: String, CaseIterable, Codable, Identifiable {
         case .off: "Off"
         case .flash: "Flash"
         case .pulse: "Pulse"
+        case .pingPong: "Ping Pong"
         case .right: "Scroll left to right"
         case .left: "Scroll right to left"
         case .outward: "Scroll center out"
@@ -90,15 +91,15 @@ struct LightRule: Codable, Identifiable, Equatable {
     var period: Int { Int((1000 / rate).rounded()) }
     static let interrupted = LightRule(meaning: .interrupted, mode: .flash, color: RGB(0x00C7EA))
     static let defaults: [LightRule] = [
-        .init(meaning: .warning, mode: .flash, color: RGB(0xFF2335), hz: 1.5),
-        .init(meaning: .waiting, mode: .flash, color: RGB(0xFFB000)),
-        .init(meaning: .error, mode: .flash, color: RGB(0xFF7100)),
-        interrupted,
-        .init(meaning: .multiple, mode: .pulse, color: RGB(0xB345FF), hz: 0.7),
-        .init(meaning: .working, mode: .pulse, color: RGB(0x247AFF), hz: 0.6),
-        .init(meaning: .done, mode: .on, color: RGB(0x18E755)),
-        .init(meaning: .active, mode: .on, color: RGB(0xFF2335)),
+        .init(meaning: .warning, mode: .flash, color: RGB(0xFF2335), hz: 2),
+        .init(meaning: .waiting, mode: .pulse, color: RGB(0xFFB000), hz: 0.6),
+        .init(meaning: .error, mode: .flash, color: RGB(0xFF7100), hz: 1.2),
+        .init(meaning: .multiple, mode: .inward, color: RGB(0x247AFF), hz: 1.5),
+        .init(meaning: .working, mode: .outward, color: RGB(0x18E755), hz: 0.5),
+        .init(meaning: .done, mode: .rainbow, color: RGB(0x18E755)),
+        .init(meaning: .active, mode: .pingPong, color: RGB(0xFF2335), hz: 0.5),
         .init(meaning: .inactive, mode: .off, color: RGB(0)),
+        interrupted,
     ]
     var strip: [RGB] {
         if mode == .rainbow {
@@ -122,6 +123,18 @@ struct LightRule: Codable, Identifiable, Equatable {
         case .flash:
             return "\(hex) \(period / 2)ms none\noff \(period - period / 2)ms none\nrepeat\n"
         case .pulse: return "off\n\(hex) \(duration)ms pulse\nrepeat\n"
+        case .pingPong:
+            // A positional pair clears the rest of the strip. Crossfade adjacent LEDs
+            // using indexed pairs so the full round trip fits in one 512-byte sector.
+            var program = "\(hex) #000000\n"
+            var previous = 0
+            for step in 1...14 {
+                let next = 7 - abs(7 - step)
+                let ms = step * duration / 14 - (step - 1) * duration / 14
+                program += "\(previous):#000000 \(next):\(hex) \(ms)ms linear\n"
+                previous = next
+            }
+            return program + "repeat\n"
         case .right, .left, .rainbow:
             let direction = mode == .left ? "left" : "right"
             let row = strip.map(\.hex).joined(separator: " ")
@@ -146,6 +159,9 @@ struct LightRule: Codable, Identifiable, Equatable {
             case .off: return RGB(0)
             case .flash: return phase < 0.5 ? color : RGB(0)
             case .pulse: return color.scaled(pulse(phase))
+            case .pingPong:
+                let x = 7 - abs(7 - 14 * phase)
+                return color.scaled(max(0, 1 - abs(Double(index) - x)))
             case .inward, .outward:
                 return color.scaled(pulse((phase * 5 - Double(position(index))) / 2))
             case .left, .right, .rainbow:
@@ -157,16 +173,22 @@ struct LightRule: Codable, Identifiable, Equatable {
 }
 
 struct LightPreferences: Codable, Equatable {
-    var enabled = false
+    var enabled = true
     var rules = LightRule.defaults
-    var agentEvents = false
-    var ruleVersion: Int? = 2
+    var agentEvents = true
+    var ruleVersion: Int? = 3
 
     mutating func migrate() {
-        if ruleVersion == nil {
-            if !rules.contains(where: { $0.meaning == .interrupted }) { rules.append(.interrupted) }
-            ruleVersion = 2
+        guard (ruleVersion ?? 0) < 3 else { return }
+        if ruleVersion == nil && !rules.contains(where: { $0.meaning == .interrupted }) {
+            rules.append(.interrupted)
         }
+        // Upgrade only the saved red 0.5 Hz active scroll, preserving other custom rules.
+        if let i = rules.firstIndex(where: { $0.enabled && $0.meaning == .active }),
+           rules[i].mode == .right, rules[i].color == RGB(0xFF2335), rules[i].hz == 0.5 {
+            rules[i].mode = .pingPong
+        }
+        ruleVersion = 3
     }
 
     func match(_ event: Meaning, _ key: String = "") -> LightRule? {

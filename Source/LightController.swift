@@ -18,7 +18,7 @@ final class LightController: NSObject, ObservableObject, NSWindowDelegate {
     private let pipe = EventPipe()
     private(set) var events = LightEvents()
     private let timeoutKey = "Supercruise.agentTimeoutMinutes"
-    static let timeoutChoices = [1, 5, 10, 15, 30, 60, 120]
+    static let timeoutChoices = [15, 30, 60, 120, 240, 480, 1440]
     @Published private(set) var timeoutMinutes = 60
     @Published private(set) var chosenRule: LightRule?
     @Published private(set) var selectionReason = "SidePulse is off."
