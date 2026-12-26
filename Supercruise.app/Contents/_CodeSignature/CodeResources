@@ -6,7 +6,11 @@
 	<dict>
 		<key>Resources/Codex-hooks.example.json</key>
 		<data>
-		WBl9Rob+2mefOVy9tRv3OehLaFk=
+		J/T5J6X1+jVXVYE7u6VkG9TaywE=
+		</data>
+		<key>Resources/Supercruise.icns</key>
+		<data>
+		YZBg6n05rCSnGc3LrrFhMZooXvA=
 		</data>
 	</dict>
 	<key>files2</key>
@@ -15,7 +19,14 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			mrxvfEtKihtASR6t4gf7kf8j0ws267cjxwhWm4uWkOk=
+			WVLK9JCqFwsicGHxZ5EirE9SE+pS4/WxVkMbbrlWQQI=
+			</data>
+		</dict>
+		<key>Resources/Supercruise.icns</key>
+		<dict>
+			<key>hash2</key>
+			<data>
+			8b5j1knwe9QfiPuGNupmRTqDoWOVuTJaWxstbRh9wRo=
 			</data>
 		</dict>
 	</dict>

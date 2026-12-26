@@ -16,6 +16,9 @@ final class LightController: NSObject, ObservableObject, NSWindowDelegate {
     @Published private(set) var testing = false
     @Published private(set) var displayed = ""
     private let pipe = EventPipe()
+    private let localActivity: LocalActivityMonitor
+    @Published private(set) var detectionStatus = "Detection off"
+    var detecting: Bool { running && prefs.enabled && prefs.detectLocal }
     private(set) var events = LightEvents()
     private let timeoutKey = "Supercruise.agentTimeoutMinutes"
     static let timeoutChoices = [15, 30, 60, 120, 240, 480, 1440]
@@ -57,11 +60,13 @@ final class LightController: NSObject, ObservableObject, NSWindowDelegate {
     var now: TimeInterval { clock() }
 
     init(defaults: UserDefaults = .standard,
+         activityDirectory: URL = LocalTurnReader.directory,
          clock: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
          volumeNotifications: NotificationCenter = NSWorkspace.shared.notificationCenter,
          applyVisibility: @escaping (Bool) -> DriveVisibility = DriveVisibility.apply,
          access: @escaping (String?) throws -> CardStatus = LightDevice.access) {
         self.defaults = defaults
+        localActivity = LocalActivityMonitor(directory: activityDirectory)
         self.applyVisibility = applyVisibility
         hideDrive = defaults.object(forKey: hideDriveKey) as? Bool ?? true
         self.clock = clock
@@ -71,6 +76,7 @@ final class LightController: NSObject, ObservableObject, NSWindowDelegate {
             .flatMap { try? JSONDecoder().decode(LightPreferences.self, from: $0) } ?? LightPreferences()
         super.init()
         prefs.migrate()
+        if prefs.detectLocal { detectionStatus = "Detection paused" }
         if prefs.enabled {
             status = "Supercruise inactive"
             selectionReason = "Start Supercruise to receive agent events."
@@ -147,6 +153,11 @@ final class LightController: NSObject, ObservableObject, NSWindowDelegate {
         if message != stall { stall = message }
     }
 
+    static func expiryLabel(_ minutes: Int) -> String {
+        minutes < 60 ? "\(minutes) min" : "\(minutes / 60) hr"
+    }
+    var expiryLabel: String { Self.expiryLabel(timeoutMinutes) }
+
     func setTimeout(_ minutes: Int) {
         guard Self.timeoutChoices.contains(minutes) else { return }
         timeoutMinutes = minutes
@@ -159,6 +170,21 @@ final class LightController: NSObject, ObservableObject, NSWindowDelegate {
         events.clearHistory()
         lastHook = nil
         objectWillChange.send()
+    }
+
+    private func pollLocalActivity() {
+        guard detecting else { return }
+        localActivity.poll(now: now, timeout: events.timeout) { [weak self] status, messages in
+            guard let self, self.detecting else { return }
+            if self.detectionStatus != status { self.detectionStatus = status }
+            let changed = self.events.localHistoryAvailable != self.localActivity.watching
+            self.events.localHistoryAvailable = self.localActivity.watching
+            guard changed || !messages.isEmpty else { return }
+            // Give any queued permission hook priority over a passive start.
+            self.consumeEvents()
+            for message in messages { self.events.receive(message, now: self.now, prefs: self.prefs) }
+            self.refresh()
+        }
     }
 
     private func consumeEvents() {
@@ -174,33 +200,52 @@ final class LightController: NSObject, ObservableObject, NSWindowDelegate {
         }
         if !listening { listening = true }
         for message in pipe.messages() {
+            guard message.source != .observed else { continue }
             if message.event == "test", message.key == testToken {
                 recordTest("Local sender", "Received")
                 showTestSequence()
                 continue
             }
             if let event = Meaning(rawValue: message.event) {
+                events.receive(message, now: now, prefs: prefs)
                 if message.hook {
-                    lastHook = event.title + " at " + Date().formatted(date: .omitted, time: .standard)
+                    let title: String
+                    switch events.history.first?.note {
+                    case "Filtered": title = "Filtered interrupt"
+                    case "Checking": title = "Checking prompt"
+                    default: title = event.title
+                    }
+                    lastHook = title + " at " + Date().formatted(date: .omitted, time: .standard)
                     if !testing { testStatus = nil }
                 }
-                events.receive(message, now: now)
             }
         }
     }
 
     func save(_ updated: LightPreferences) {
         let wasOn = prefs.enabled
+        let wasDetecting = detecting
+        let wasReceiving = prefs.agentEvents
         prefs = updated
         if let data = try? JSONEncoder().encode(updated) {
             defaults.set(data, forKey: defaultsKey)
         }
-        if !updated.enabled || !updated.agentEvents {
+        if wasDetecting && !detecting { localActivity.reset() }
+        if !detecting {
+            detectionStatus = prefs.detectLocal ? "Detection paused" : "Detection off"
+        }
+        if !updated.enabled {
+            events.resetSession()
+        } else if !updated.agentEvents && !updated.detectLocal {
             events.clearAgents()
             events.clearHistory()
+        } else {
+            if wasDetecting && !detecting { events.disableSource(observation: true) }
+            if wasReceiving && !updated.agentEvents { events.disableSource(observation: false) }
         }
         cancelTest()
         consumeEvents()
+        pollLocalActivity()
         if updated.enabled {
             needsOff = false
             refresh(force: true)
@@ -226,6 +271,7 @@ final class LightController: NSObject, ObservableObject, NSWindowDelegate {
         }
         updateStall()
         consumeEvents()
+        pollLocalActivity()
         events.closed = closed
         events.warning = (battery.map { $0.onBattery && $0.percent <= 20 } ?? false) || thermal == .fair
         if needsOff && !prefs.enabled && pending == 0 && now >= nextRetry {
@@ -242,6 +288,7 @@ final class LightController: NSObject, ObservableObject, NSWindowDelegate {
 
     func clearAgents() {
         _ = pipe.messages()
+        if detecting { localActivity.reset(cleared: true) }
         events.clearAgents()
         events.log(.init(agent: nil, event: "Status cleared", source: .system, time: now, note: "Manual reset"))
         refresh()
@@ -255,12 +302,15 @@ final class LightController: NSObject, ObservableObject, NSWindowDelegate {
         lastHook = nil
         wakePending = false
         pipe.end()
+        localActivity.reset()
+        detectionStatus = prefs.detectLocal ? "Detection paused" : "Detection off"
         events = LightEvents()
         events.timeout = Double(timeoutMinutes * 60)
         if needsOff && pending == 0 { send("off\n") }
         if prefs.enabled {
             let rule = warning ? prefs.match(.warning) ?? prefs.match(.inactive) : prefs.match(.inactive)
-            if rule?.program != lastSent { send(rule?.program ?? "off\n") }
+            let program = rule?.shutdownProgram(timeout: events.timeout) ?? "off\n"
+            if program != lastSent { send(program) }
         }
     }
 
@@ -292,7 +342,7 @@ final class LightController: NSObject, ObservableObject, NSWindowDelegate {
         if reason != selectionReason { selectionReason = reason }
         if displayed != (rule?.title ?? "Off") { displayed = rule?.title ?? "Off" }
         guard force || now >= nextRetry else { return }
-        let text = rule?.program ?? "off\n"
+        let text = (!running && !previewing ? rule?.shutdownProgram(timeout: events.timeout) : rule?.program) ?? "off\n"
         if force || wakePending || lastSent != text {
             wakePending = false
             send(text, stage: previewing ? testStage : nil)
@@ -417,22 +467,22 @@ final class LightController: NSObject, ObservableObject, NSWindowDelegate {
         } else if hookState != .absent {
             alert.messageText = "Manual setup required"
             alert.informativeText = "No files changed. Check " + setup.directory.path + " and merge the example as described in START-HERE.md."
-        } else if Bundle.main.bundleURL.path != "/Applications/Supercruise Mode.app" {
+        } else if Bundle.main.bundleURL.path != "/Applications/Supercruise.app" {
             alert.messageText = "Install this version first"
-            alert.informativeText = "Copy Supercruise Mode.app to Applications, then open SidePulse Lighting from that copy."
+            alert.informativeText = "Copy Supercruise.app to Applications, then open SidePulse Lighting from that copy."
         } else {
             alert.messageText = "Set up Codex events for this account?"
-            alert.informativeText = "Create " + setup.file.path + " with six commands for local Codex prompts, tool use, permission requests, stops and interrupts. They run even when lighting is off. The sender discards prompts and results and forwards the event name, a source hint and hashed session and turn IDs.\n\n“/Applications/Supercruise Mode.app/Contents/MacOS/Supercruise” --hook"
+            alert.informativeText = "Create " + setup.file.path + " with six commands for local Codex prompts, tool use, permission requests, stops and interrupts. They run even when lighting is off. The sender discards prompts and results and forwards the event name, a source hint and hashed session and turn IDs.\n\n“/Applications/Supercruise.app/Contents/MacOS/Supercruise” --hook"
             alert.buttons[0].title = "Create Hooks"
             alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
             guard alert.runModal() == .alertFirstButtonReturn else { return }
             let result = NSAlert()
             do {
                 try setup.install()
-                result.messageText = "Review hooks in Codex"
                 result.informativeText = review
+                result.messageText = "Review hooks in Codex"
             } catch {
-                result.messageText = "Couldn’t create hooks"
+                result.messageText = "Couldn’t configure hooks"
                 result.informativeText = error.localizedDescription
             }
             refreshHookStatus()

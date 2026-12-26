@@ -94,7 +94,7 @@ import Foundation
             ("working", nil, nil), ("working", "", nil), ("custom", "A", nil),
             ("working", "A", .working), ("working", "B", .multiple), ("waiting", "A", .waiting),
             ("working", "A", .multiple), ("done", "B", .working), ("done", "A", .done),
-            ("error", "A", .error), ("interrupted", "B", .interrupted)
+            ("error", "A", .error), ("interrupted", "B", .error)
         ]
         for (event, thread, expected) in checks {
             let result = try work(event, thread)

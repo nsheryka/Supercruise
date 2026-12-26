@@ -35,6 +35,21 @@ import Foundation
             for (name, color) in RGB.palette + [("Custom", RGB(0x07FA84))] {
                 for i in 1...20 {
                     let rule = LightRule(meaning: .active, mode: mode, color: color, hz: Double(i) / 10)
+                    var inactive = rule
+                    inactive.meaning = .inactive
+                    for limit in [900, 3600, 86400] {
+                        let timed = inactive.shutdownProgram(timeout: Double(limit))
+                        precondition(timed.hasSuffix("off\n") && timed.utf8.count <= 512 && timed.split(separator: "\n").count <= 20)
+                    }
+                    inactive.expiresOnTimeout = false
+                    precondition(inactive.shutdownProgram(timeout: 900) == rule.program)
+                    inactive.persistent = false
+                    for seconds in [1, 7, 600] {
+                        inactive.completionDuration = seconds
+                        let final = inactive.shutdownProgram(timeout: 900)
+                        precondition(final.hasSuffix("off\n") && !final.contains("repeat\n"))
+                        precondition(final.utf8.count <= 512 && final.split(separator: "\n").count <= 20)
+                    }
                     let program = rule.program
                     precondition(
                         program.utf8.count <= 512 && program.components(separatedBy: "\n").count <= 20, name)
@@ -86,9 +101,10 @@ import Foundation
         precondition(active.frame(0.5) == active.frame(1.5) && active.frame(0.5)[3] == active.color.scaled(0.5))
         precondition(prefs.match(.working)?.mode == .outward && prefs.match(.multiple)?.mode == .inward)
         precondition(prefs.match(.done)?.mode == .rainbow && prefs.match(.done)?.completionDuration == 10)
-        prefs.rules += (0..<1000).map { i in
+        let customs = (0..<1000).map { i in
             LightRule(meaning: .custom, mode: .on, color: RGB(i), custom: "build\(i)")
         }
+        prefs.rules.insert(contentsOf: customs, at: 1)
         let decoded = try JSONDecoder().decode(LightPreferences.self, from: JSONEncoder().encode(prefs))
         precondition(prefs == decoded)
         var events = LightEvents()

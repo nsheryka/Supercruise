@@ -4,7 +4,7 @@ cd -- "$(dirname "$0")"
 sample="$PWD/Codex-hooks.example.json"
 targetdir="$HOME/.codex"
 target="$targetdir/hooks.json"
-app="/Applications/Supercruise Mode.app/Contents/MacOS/Supercruise"
+app="/Applications/Supercruise.app/Contents/MacOS/Supercruise"
 if [[ -n "${CODEX_HOME:-}" && "$CODEX_HOME" != "$targetdir" ]]; then
     print 'Custom CODEX_HOME detected. Use the manual merge instructions in START-HERE.md.'
     exit 1
@@ -40,8 +40,8 @@ if [[ -e "$config" || -L "$config" ]]; then
         exit 1
     fi
 fi
-if [[ ! -x "$app" ]] || ! /usr/bin/cmp -s "$sample" "/Applications/Supercruise Mode.app/Contents/Resources/Codex-hooks.example.json"; then
-    print 'Install Supercruise Mode from this folder in Applications first.'
+if [[ ! -x "$app" ]] || ! /usr/bin/cmp -s "$sample" "/Applications/Supercruise.app/Contents/Resources/Codex-hooks.example.json"; then
+    print 'Install Supercruise from this folder in Applications first.'
     exit 1
 fi
 /usr/bin/plutil -convert xml1 -o - "$sample" >/dev/null

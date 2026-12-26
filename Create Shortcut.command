@@ -1,11 +1,11 @@
 #!/bin/zsh -f
 set -eu
-app="/Applications/Supercruise Mode.app"
+app="/Applications/Supercruise.app"
 if [[ ! -d "$app" ]]; then
-    print "Move Supercruise Mode.app to Applications first, then run this again."
+    print "Move Supercruise.app to Applications first, then run this again."
     exit 1
 fi
-print "This creates a one-action shortcut that toggles Supercruise Mode."
+print "This creates a one-action shortcut that toggles Supercruise."
 print "Apple receives the shortcut for signing. You can also create it manually using START-HERE.md."
 read -r "answer?Create and open the shortcut for import? [y/N] "
 [[ "$answer" == [Yy] ]] || exit 0
@@ -15,7 +15,7 @@ cat > "$folder/input.plist" <<'PLIST'
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <key>WFWorkflowName</key><string>Supercruise Mode</string>
+    <key>WFWorkflowName</key><string>Supercruise</string>
     <key>WFWorkflowMinimumClientVersion</key><integer>900</integer>
     <key>WFWorkflowTypes</key><array/>
     <key>WFWorkflowActions</key>
@@ -25,7 +25,7 @@ cat > "$folder/input.plist" <<'PLIST'
             <key>WFWorkflowActionParameters</key>
             <dict>
                 <key>Shell</key><string>/bin/zsh</string>
-                <key>Script</key><string>/usr/bin/open -g -a "/Applications/Supercruise Mode.app" 'supercruise-mode://toggle'</string>
+                <key>Script</key><string>/usr/bin/open -g -a "/Applications/Supercruise.app" 'supercruise-mode://toggle'</string>
             </dict>
         </dict>
     </array>
@@ -33,6 +33,6 @@ cat > "$folder/input.plist" <<'PLIST'
 </plist>
 PLIST
 /usr/bin/plutil -convert binary1 "$folder/input.plist" -o "$folder/input.shortcut"
-/usr/bin/shortcuts sign --mode anyone --input "$folder/input.shortcut" --output "$folder/Supercruise Mode.shortcut"
-/usr/bin/open "$folder/Supercruise Mode.shortcut"
+/usr/bin/shortcuts sign --mode anyone --input "$folder/input.shortcut" --output "$folder/Supercruise.shortcut"
+/usr/bin/open "$folder/Supercruise.shortcut"
 print "After importing, open Shortcut Details and choose Add Keyboard Shortcut."

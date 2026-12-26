@@ -21,7 +21,7 @@ import AppKit
         if conflict {
             precondition(process.terminationStatus == 1 && text.contains("Inline hooks detected"), text)
         } else {
-            precondition(text.contains("Type ADD") || text.contains("Install Supercruise Mode"), text)
+            precondition(text.contains("Type ADD") || text.contains("Install Supercruise"), text)
         }
     }
 
@@ -83,7 +83,7 @@ import AppKit
         disabled.agentEvents = false
         defaults.set(try JSONEncoder().encode(disabled), forKey: "Supercruise.lighting.v1")
         defaults.set(5, forKey: "Supercruise.agentTimeoutMinutes")
-        let lights = LightController(defaults: defaults, clock: { t }, volumeNotifications: notifications,
+        let lights = LightController(defaults: defaults, activityDirectory: root, clock: { t }, volumeNotifications: notifications,
                                      applyVisibility: { hidden in
             visibilityRequests.append(hidden)
             return hidden ? .hidden : .visible
@@ -109,7 +109,7 @@ import AppKit
         precondition(lights.driveStatus == .visible && visibilityRequests == [true, false] && writes.isEmpty)
         lights.save(prefs)
         await lights.drain()
-        let restored = LightController(defaults: defaults, volumeNotifications: notifications,
+        let restored = LightController(defaults: defaults, activityDirectory: root, volumeNotifications: notifications,
                                        applyVisibility: { _ in .missing },
                                        access: { _ in throw DeviceError.missing })
         precondition(!restored.hideDrive && restored.prefs == prefs)
@@ -217,7 +217,7 @@ import AppKit
         precondition(writes.last == active)
         lights.setTimeout(1440)
         lights.setTimeout(5) // Removed choices cannot replace a valid selection.
-        let reopened = LightController(defaults: defaults, volumeNotifications: notifications,
+        let reopened = LightController(defaults: defaults, activityDirectory: root, volumeNotifications: notifications,
                                        applyVisibility: { _ in .missing }, access: { _ in throw DeviceError.missing })
         precondition(reopened.timeoutMinutes == 1440 && reopened.events.timeout == 86400)
         precondition(reopened.prefs.match(.done)?.completionDuration == 25)
@@ -262,7 +262,7 @@ import AppKit
         // Simulate a held remount without touching any real removable volume.
         let gate = DispatchSemaphore(value: 0)
         var shutdownAttempts = 0
-        let delayed = LightController(defaults: defaults, clock: { t }, volumeNotifications: NotificationCenter(),
+        let delayed = LightController(defaults: defaults, activityDirectory: root, clock: { t }, volumeNotifications: NotificationCenter(),
                                       applyVisibility: { _ in
             _ = gate.wait(timeout: .now() + 5)
             return .hidden

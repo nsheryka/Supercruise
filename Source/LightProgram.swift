@@ -4,6 +4,10 @@ enum Meaning: String, CaseIterable, Codable, Identifiable {
     case inactive, active, working, waiting, done, interrupted, multiple, warning, error, closed, custom
     var id: Self { self }
     var isOutcome: Bool { self == .done || self == .error || self == .interrupted }
+    // Preserve the effective order of profiles saved before cross-event reordering.
+    static let defaultOrder: [Meaning] = [.warning, .custom, .waiting, .error, .multiple, .working,
+                                           .done, .interrupted, .closed, .active, .inactive]
+    var defaultRank: Int { Self.defaultOrder.firstIndex(of: self) ?? Self.defaultOrder.count }
     var title: String {
         switch self {
         case .inactive: "Supercruise inactive"
@@ -80,9 +84,30 @@ struct LightRule: Codable, Identifiable, Equatable {
     // Retain the original completion key so existing timers survive upgrades.
     var completionSeconds: Int?
     private(set) var holdUntilActivity: Bool?
-    var untilNextActivity: Bool {
-        get { holdUntilActivity == true }
+    // The old hold flag is the saved Persistent/Timeout choice for task results.
+    var persistent: Bool {
+        get {
+            if let holdUntilActivity { return holdUntilActivity }
+            switch meaning {
+            case .done, .interrupted, .custom: return false
+            case .error: return completionSeconds == nil
+            default: return true
+            }
+        }
         set { holdUntilActivity = newValue }
+    }
+    private(set) var sharedExpiry: Bool?
+    var expiresOnTimeout: Bool {
+        get { sharedExpiry ?? (meaning != .active) }
+        set { sharedExpiry = newValue }
+    }
+
+    func lifetime(timeout: TimeInterval) -> TimeInterval {
+        min(persistent ? .infinity : TimeInterval(completionDuration), expiresOnTimeout ? timeout : .infinity)
+    }
+
+    func visible(since start: TimeInterval, now: TimeInterval, timeout: TimeInterval) -> Bool {
+        now - start < lifetime(timeout: timeout)
     }
     static let completionRange = 1...600
     private static func boundedDuration(_ seconds: Int) -> Int {
@@ -103,9 +128,9 @@ struct LightRule: Codable, Identifiable, Equatable {
         .init(meaning: .multiple, mode: .inward, color: RGB(0x247AFF), hz: 1.5),
         .init(meaning: .working, mode: .outward, color: RGB(0x18E755), hz: 0.5),
         .init(meaning: .done, mode: .rainbow, color: RGB(0x18E755)),
+        interrupted,
         .init(meaning: .active, mode: .pingPong, color: RGB(0xFF2335), hz: 0.5),
         .init(meaning: .inactive, mode: .off, color: RGB(0)),
-        interrupted,
     ]
     var strip: [RGB] {
         if mode == .rainbow {
@@ -120,7 +145,25 @@ struct LightRule: Codable, Identifiable, Equatable {
         return mode == .inward ? edge : 3 - edge
     }
     // Repeating the initial one-frame assignment costs about 17 ms per loop.
-    var program: String {
+    var program: String { cycle(milliseconds: period) }
+
+    // On exit the app cannot schedule a later write. Let the card count whole
+    // cycles and then turn off, approximating the requested rate to fit the time.
+    func shutdownProgram(timeout: TimeInterval) -> String {
+        let limit = lifetime(timeout: timeout)
+        guard limit.isFinite, mode != .off else { return program }
+        let seconds = Int(limit)
+        if mode == .on {
+            let unit = seconds.isMultiple(of: 60) ? 60 : 1
+            return "\(color.hex) \(unit)s none\nrepeat \(seconds / unit)\noff\n"
+        }
+        // Bound the repeat count even at 2 Hz with a 24-hour expiry.
+        let count = min(65_535, max(1, Int((Double(seconds) * rate).rounded())))
+        let ms = Int((Double(seconds * 1000) / Double(count)).rounded())
+        return cycle(milliseconds: ms).replacingOccurrences(of: "repeat\n", with: "repeat \(count)\noff\n")
+    }
+
+    private func cycle(milliseconds period: Int) -> String {
         let duration = period - 17
         let hex = color.hex
         switch mode {
@@ -182,9 +225,21 @@ struct LightPreferences: Codable, Equatable {
     var enabled = true
     var rules = LightRule.defaults
     var agentEvents = true
-    var ruleVersion: Int? = 3
+    // Respect an explicit opt-out. Older profiles with no saved choice use the default.
+    private(set) var localDetection: Bool?
+    var detectLocal: Bool {
+        get { localDetection ?? true }
+        set { localDetection = newValue }
+    }
+    var ruleVersion: Int? = 4
 
     mutating func migrate() {
+        guard (ruleVersion ?? 0) < 4 else { return }
+        defer {
+            // Stable within an event so duplicate presets keep their relative order.
+            rules.sort { $0.meaning.defaultRank < $1.meaning.defaultRank }
+            ruleVersion = 4
+        }
         guard (ruleVersion ?? 0) < 3 else { return }
         if ruleVersion == nil && !rules.contains(where: { $0.meaning == .interrupted }) {
             rules.append(.interrupted)
@@ -194,7 +249,6 @@ struct LightPreferences: Codable, Equatable {
            rules[i].mode == .right, rules[i].color == RGB(0xFF2335), rules[i].hz == 0.5 {
             rules[i].mode = .pingPong
         }
-        ruleVersion = 3
     }
 
     func match(_ event: Meaning, _ key: String = "") -> LightRule? {

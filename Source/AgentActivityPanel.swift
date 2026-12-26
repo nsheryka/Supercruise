@@ -1,5 +1,16 @@
 import SwiftUI
 
+struct AgentExpiryPicker: View {
+    @ObservedObject var controller: LightController
+    var body: some View {
+        Picker("Expire after", selection: Binding(get: { controller.timeoutMinutes }, set: controller.setTimeout)) {
+            ForEach(LightController.timeoutChoices, id: \.self) { minutes in
+                Text(LightController.expiryLabel(minutes)).tag(minutes)
+            }
+        }.fixedSize().help("Saves immediately in both windows. Only rules with Expires on timeout use this limit. Supercruise stays on.")
+    }
+}
+
 struct AgentActivityPanel: View {
     @ObservedObject var controller: LightController
     private final class WorkHelpState: ObservableObject {
@@ -9,16 +20,16 @@ struct AgentActivityPanel: View {
     @StateObject private var helpState = WorkHelpState()
 
     private static let workInstructions = """
-        For this chat only, when working on my Mac without automatic local hooks, send Supercruise light signals. At the start of each task with local tools, run
-        "/Applications/Supercruise Mode.app/Contents/MacOS/Supercruise" --work-event working
+        For this chat only, when working on my Mac without automatic detection or hooks, send Supercruise light signals. At the start of each task with local tools, run
+        "/Applications/Supercruise.app/Contents/MacOS/Supercruise" --work-event working
         Use the same command with done just before finishing, or error if the task fails. Use waiting when pausing for my input and working when resuming. Skip signals if the command or CODEX_THREAD_ID is unavailable. Do not request extra permissions for lights.
         """
 
     private var workHelp: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("ChatGPT Work Mode").font(.headline)
-            Text("Local Codex and local-only Work can run command hooks. Cloud-coordinated chats skip them even when they use tools on this Mac.")
-            Text("If Test Agent Events works but a chat sends no hooks, paste the instructions below into that chat only. Using both methods can count the same task twice.")
+            Text("Chats in one project may run differently. A matching command hook indicates local coordination. Local detection confirms a record on this Mac. A cloud-coordinated chat can use your Mac without sending either signal. Silence alone is inconclusive.")
+            Text("If a chat produces no events, enable the local event receiver and paste these instructions into that chat only. Explicit signals can duplicate automatically detected activity.")
             Text(Self.workInstructions)
                 .font(.callout).textSelection(.enabled).padding(10)
                 .background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
@@ -126,13 +137,16 @@ struct AgentActivityPanel: View {
         let shared = Dictionary(grouping: active.compactMap { $0.id.session }, by: { $0 }).values.contains { $0.count > 1 }
         return VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Label("Agent Activity", systemImage: "waveform.path.ecg").font(.title2.bold())
+                Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 35, height: 35)
+                Text("Agent Activity").font(.title2.bold())
                 Spacer()
                 Button("Work Mode…") {
                     helpState.copied = false
                     helpState.presented = true
                 }
                 .popover(isPresented: $helpState.presented) { workHelp }
+                Text(controller.detectionStatus).font(.callout).foregroundStyle(.secondary)
+                Divider().frame(height: 16)
                 Circle().fill(controller.listening ? Color.green : Color.secondary).frame(width: 8, height: 8)
                 Text(connection).font(.callout)
             }
@@ -140,18 +154,13 @@ struct AgentActivityPanel: View {
             HStack {
                 Text("Active agents").font(.headline)
                 Spacer()
-                Picker("Expire after", selection: Binding(get: { controller.timeoutMinutes },
-                                                          set: { controller.setTimeout($0) })) {
-                    ForEach(LightController.timeoutChoices, id: \.self) { minutes in
-                        Text(minutes < 60 ? "\(minutes) min" : "\(minutes / 60) hr").tag(minutes)
-                    }
-                }.fixedSize().help("Saved immediately. Agents expire after this long without events.")
+                AgentExpiryPicker(controller: controller)
                 Button("Clear Agent Status") { controller.clearAgents() }
-                    .disabled(!controller.listening)
+                    .disabled(!controller.listening && !controller.detecting)
             }
             table(["Updated", "Session", "Turn", "Source", "Last event", "Status"], empty: active.isEmpty,
-                  hint: controller.listening ? "No active agents. Send a prompt in each window and compare the IDs below." :
-                      "Start Supercruise and enable SidePulse and local events in SidePulse Lighting.") {
+                  hint: controller.listening || controller.detecting ? "No active agents. Send a prompt in each window and compare the IDs below." :
+                      "Start Supercruise, then enable SidePulse and detection or event reception.") {
                 ForEach(active) { agent in
                     columns([age(agent.last.time), agent.id.sessionLabel, agent.id.turnLabel,
                              agent.last.source.rawValue, agent.last.event, agent.state == .waiting ? "Awaiting input" : "Working"],
@@ -182,7 +191,7 @@ struct AgentActivityPanel: View {
                     Divider()
                 }
             }.frame(minHeight: 108)
-            Text("History stays in memory. IDs are shortened hashes. A local hook may not identify its app or window.")
+            Text("Local detection uses turn metadata only. Hooks can add permission alerts. History stays in memory.")
                 .font(.caption).foregroundStyle(.secondary)
         }
     }

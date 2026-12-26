@@ -122,7 +122,7 @@ private struct Strip: View {
                         .overlay(RoundedRectangle(cornerRadius: 5).stroke(.white.opacity(0.12)))
                         .shadow(color: hue.opacity(0.9), radius: 7).shadow(color: hue.opacity(0.5), radius: 17)
                 }
-            }.frame(maxWidth: .infinity).frame(height: 76)
+            }.frame(maxWidth: .infinity).frame(height: 62)
                 .background(
                     RoundedRectangle(cornerRadius: 14).fill(Color(red: 0.048, green: 0.059, blue: 0.08)))
         }
@@ -161,7 +161,9 @@ struct LightingEditor: View {
             value = draft.rules[i]
             value.id = UUID()
         }
-        draft.rules.append(value)
+        let insertion = copy ? (index ?? draft.rules.count - 1) + 1 :
+            draft.rules.firstIndex { $0.meaning.defaultRank > value.meaning.defaultRank } ?? draft.rules.count
+        draft.rules.insert(value, at: insertion)
         selected = value.id
     }
     private func shift(_ d: Int) {
@@ -239,14 +241,27 @@ struct LightingEditor: View {
                     Image(systemName: "chevron.down")
                 }.disabled((index ?? draft.rules.count) >= draft.rules.count - 1).help("Move down")
             }.padding(.horizontal, 14)
-            Text("For the same event, the first enabled rule wins.").font(.caption).foregroundStyle(.secondary)
+            Text("Top matching rule wins. Use ↑ ↓ to reorder.").font(.caption).foregroundStyle(.secondary)
                 .padding(.horizontal, 14)
         }.padding(.vertical, 16).frame(width: 263).background(.quaternary.opacity(0.55))
     }
 
+    private func timingHint(_ rule: LightRule) -> String {
+        switch rule.meaning {
+        case .active: return "From lighting startup. Expiry never changes sleep settings."
+        case .closed: return "From each lid closure. Opening the lid ends this pattern."
+        case .warning: return "Only the light expires. Battery and heat protection continue."
+        case .inactive: return "The card handles this final pattern after shutdown."
+        case .working, .multiple, .waiting: return "From the latest matching activity. Expiry does not cancel work."
+        case .custom: return "From the latest custom signal. Clear Agent Status resets it."
+        case .error: return "From the failure. New work does not dismiss this alert."
+        case .done, .interrupted: return "From the latest result. Clear Agent Status resets it."
+        }
+    }
+
     @ViewBuilder func detail(_ rule: Binding<LightRule>) -> some View {
         let item = rule.wrappedValue
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 7) {
             HStack {
                 Text("Preview").font(.headline)
                 Spacer()
@@ -256,7 +271,7 @@ struct LightingEditor: View {
                 }.disabled(!controller.prefs.enabled)
             }
             Strip(rule: item)
-            Grid(alignment: .leading, horizontalSpacing: 18, verticalSpacing: 12) {
+            Grid(alignment: .leading, horizontalSpacing: 15, verticalSpacing: 8) {
                 GridRow {
                     Text("Event").foregroundStyle(.secondary)
                     Picker("Event", selection: rule.meaning) {
@@ -269,23 +284,30 @@ struct LightingEditor: View {
                         TextField("build", text: rule.custom)
                     }
                 }
-                if item.meaning.isOutcome {
-                    GridRow {
-                        Text("Duration").foregroundStyle(.secondary)
-                        HStack(spacing: 16) {
-                            HStack(spacing: 6) {
-                                TextField("Duration in seconds", value: rule.completionDuration, format: .number)
-                                    .monospacedDigit().frame(width: 54).multilineTextAlignment(.trailing)
-                                Stepper("Duration in seconds", value: rule.completionDuration, in: LightRule.completionRange)
-                                    .labelsHidden()
-                                Text("s (1–600)").foregroundStyle(.secondary)
-                            }
-                            .disabled(item.untilNextActivity)
-                            .help("Keep this pattern for 1–600 seconds unless new agent activity replaces it.")
-                            Toggle("Until next activity", isOn: rule.untilNextActivity)
-                                .toggleStyle(.checkbox)
-                                .help("Keep the result until another agent event or Clear Agent Status. Your timer is saved.")
+                GridRow {
+                    Text("Timing").foregroundStyle(.secondary)
+                    HStack(spacing: 12) {
+                        Picker("Timing", selection: rule.persistent) {
+                            Text("Persistent").tag(true)
+                            Text("Timeout").tag(false)
+                        }.labelsHidden().pickerStyle(.segmented).frame(width: 192)
+                        if !item.persistent {
+                            Text("Duration").foregroundStyle(.secondary)
+                            TextField("Duration in seconds", value: rule.completionDuration, format: .number)
+                                .monospacedDigit().frame(width: 44).multilineTextAlignment(.trailing)
+                            Stepper("Duration in seconds", value: rule.completionDuration, in: LightRule.completionRange)
+                                .labelsHidden()
+                            Text("s (1–600)").foregroundStyle(.secondary)
                         }
+                    }
+                }
+                GridRow {
+                    Text("Expiry").foregroundStyle(.secondary)
+                    HStack {
+                        Toggle("Expires on timeout", isOn: rule.expiresOnTimeout)
+                            .help("Use the shared Expire after limit. If Duration is shorter it ends the light first.")
+                        Text(item.expiresOnTimeout ? "Shared limit · " + controller.expiryLabel : "Shared limit off")
+                            .font(.caption).foregroundStyle(.secondary)
                     }
                 }
                 GridRow {
@@ -305,12 +327,16 @@ struct LightingEditor: View {
                     }
                 }
             }
+            Text(timingHint(item)).font(.caption).foregroundStyle(.secondary)
             if item.mode.colored {
                 Divider()
                 RGBControls(color: rule.color)
             }
             Spacer(minLength: 0)
-            if draft.rules.first(where: {
+            if let i = index, item.meaning != .inactive, item.enabled,
+               draft.rules.prefix(i).contains(where: { $0.enabled && $0.meaning == .active && $0.persistent && !$0.expiresOnTimeout }) {
+                Text("Move this rule above Supercruise active to see it during a session.").font(.caption).foregroundStyle(.orange)
+            } else if draft.rules.first(where: {
                 $0.enabled && $0.meaning == item.meaning
                     && (item.meaning != .custom || $0.custom == item.custom)
             })?.id != item.id && item.enabled {
@@ -318,7 +344,7 @@ struct LightingEditor: View {
                     .orange
                 ).font(.caption)
             }
-        }.padding(22)
+        }.padding(.horizontal, 22).padding(.vertical, 14)
     }
 
     private var receiverStatus: String {
@@ -350,29 +376,34 @@ struct LightingEditor: View {
     }
 
     private var agentPanel: some View {
-        HStack(spacing: 14) {
-            VStack(alignment: .leading, spacing: 4) {
-                Toggle("Receive local agent and custom events", isOn: $form.draft.agentEvents)
-                HStack(spacing: 5) {
-                    Circle().fill(controller.listening ? Color.green : Color.secondary).frame(width: 7, height: 7)
-                    Text(receiverStatus)
-                    Text("·")
-                    Text(controller.hookState.rawValue)
-                }.font(.caption).foregroundStyle(.secondary)
-                Text(controller.testStatus ?? controller.lastHook.map { "Last hook · " + $0 }
-                        ?? "Open Agent Activity to inspect incoming hooks.")
-                    .font(.caption).lineLimit(1).foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Toggle("Automatically detect local agent activity", isOn: $form.draft.detectLocal)
+                    .help("Reads local Codex turn IDs, status and timing while Supercruise and lighting are on. Prompts and replies stay private.")
+                Spacer()
+                Text(draft.detectLocal != controller.prefs.detectLocal ? "Save to apply detection changes" :
+                    draft.detectLocal ? controller.detectionStatus : "No hooks required · Uses local Codex metadata")
+                    .font(.caption).foregroundStyle(.secondary)
             }
-            Spacer()
-            Button(controller.hookState == .installed ? "Review Setup…" : "Set Up Codex…") {
-                controller.setupHooks()
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Toggle("Receive local agent and custom events", isOn: $form.draft.agentEvents)
+                        .help("Optional hooks add permission alerts. Also receives manual and Work signals.")
+                    Text(controller.testStatus ?? controller.lastHook.map { "Last hook · " + $0 }
+                            ?? receiverStatus + "  ·  " + controller.hookState.rawValue)
+                        .font(.caption).lineLimit(1).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button(controller.hookState == .installed ? "Review Setup…" : "Set Up Codex…") {
+                    controller.setupHooks()
+                }
+                .help("Optional. Local hooks add permission alerts. Cloud-coordinated chats skip these commands.")
+                Button("Test Agent Events") { controller.testAgentEvents() }
+                    .disabled(!controller.listening || !draft.agentEvents || controller.testing)
+                    .help("Tests the sender and both card writes. To test detection, start a local Codex task.")
             }
-            .help("Local Codex only. Cloud-coordinated ChatGPT Work sessions do not run these commands.")
-            Button("Test Agent Events") { controller.testAgentEvents() }
-                .disabled(!controller.listening || !draft.agentEvents || controller.testing)
-                .help("Check the local sender and both card writes. The test cannot verify visible light output.")
         }
-        .padding(.horizontal, 18).frame(height: 78)
+        .padding(.horizontal, 18).frame(height: 86)
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             controller.refreshHookStatus()
         }
@@ -381,7 +412,7 @@ struct LightingEditor: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
-                Image(systemName: "lightspectrum.horizontal").font(.title).foregroundStyle(.tint)
+                Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 42, height: 42)
                 VStack(alignment: .leading, spacing: 3) {
                     Text("SidePulse lighting").font(.title3.bold())
                     Text(
@@ -451,6 +482,8 @@ struct LightingEditor: View {
                     }
                 }
                 Spacer()
+                Text("Shared timer").font(.caption).foregroundStyle(.secondary)
+                AgentExpiryPicker(controller: controller)
                 Button("Agent Activity…") { controller.showActivity() }
                 Button("Cancel") { controller.dismiss() }.keyboardShortcut(.cancelAction)
                 Button("Save") {

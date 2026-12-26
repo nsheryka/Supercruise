@@ -12,14 +12,21 @@ build=$(plutil -extract CFBundleVersion raw -o - Source/Info.plist)
 [[ "$version" =~ '^[0-9]+\.[0-9]+\.[0-9]+$' && "$build" =~ '^[0-9]+$' ]] || exit 1
 name="Supercruise-$version"
 root="$tmp/$name"
-bundle="Supercruise Mode.app"
+bundle="Supercruise.app"
 app="$root/$bundle"
 exe="$app/Contents/MacOS/Supercruise"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp Source/Info.plist "$app/Contents/"
 cp Codex-hooks.example.json "$app/Contents/Resources/"
+iconset="$tmp/Supercruise.iconset"
+mkdir "$iconset"
+for size in 16 32 128 256 512; do
+    sips -z "$size" "$size" Assets/Supercruise.png --out "$iconset/icon_${size}x${size}.png" >/dev/null
+    sips -z "$((size*2))" "$((size*2))" Assets/Supercruise.png --out "$iconset/icon_${size}x${size}@2x.png" >/dev/null
+done
+swift Tools/BuildIcon.swift "$iconset" "$app/Contents/Resources/Supercruise.icns"
 plutil -convert xml1 -o - Codex-hooks.example.json >/dev/null
-for cmd in *.command; do zsh -n "$cmd"; done
+for cmd in *.command Tools/*.command; do zsh -n "$cmd"; done
 swiftc -parse-as-library -O -target arm64-apple-macosx14.0 Source/*.swift -o "$exe"
 codesign --force --sign - "$app"
 
@@ -28,6 +35,8 @@ verify() {
     codesign --verify --strict "$1"
     cmp Source/Info.plist "$contents/Info.plist"
     cmp Codex-hooks.example.json "$contents/Resources/Codex-hooks.example.json"
+    [[ "$(plutil -extract CFBundleIconFile raw -o - "$contents/Info.plist")" == "Supercruise.icns" &&
+        -s "$contents/Resources/Supercruise.icns" ]]
     [[ -x "$contents/MacOS/Supercruise" &&
        "$(plutil -extract CFBundleShortVersionString raw -o - "$contents/Info.plist")" == "$version" &&
        "$(plutil -extract CFBundleVersion raw -o - "$contents/Info.plist")" == "$build" ]]
@@ -49,7 +58,9 @@ done
 print "Verified Supercruise $version (build $build)"
 
 if [[ "$mode" == release ]]; then
-    mkdir -p "$root/Source" "$root/Tests" Build
+    mkdir -p "$root/Source" "$root/Tests" "$root/Assets" "$root/Tools" Build
+    cp Assets/Supercruise.png "$root/Assets/"
+    cp -p Tools/BuildIcon.swift Tools/Observation.md Tools/Observe.command "$root/Tools/"
     cp Source/*.swift Source/Info.plist "$root/Source/"
     cp Tests/*.swift "$root/Tests/"
     cp -p build.sh .gitignore README.md START-HERE.md Codex-hooks.example.json *.command "$root/"
@@ -61,7 +72,7 @@ if [[ "$mode" == release ]]; then
     print "Verified Build/$name.zip"
 fi
 if [[ -d .git ]]; then
-    missing=$(git ls-files --others --exclude-standard -- Source Tests "$bundle" build.sh .gitignore README.md)
+    missing=$(git ls-files --others --exclude-standard -- Source Tests Assets Tools "$bundle" build.sh .gitignore README.md)
     if [[ -n "$missing" ]]; then
         print -u2 "Include these untracked files before committing:"
         print -u2 -r -- "$missing"

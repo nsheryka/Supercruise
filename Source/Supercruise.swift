@@ -42,7 +42,7 @@ private final class Supercruise: NSObject, NSApplicationDelegate, NSMenuDelegate
         guard !receivedURL else { return }
         let alert = NSAlert()
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
-        alert.messageText = "Supercruise Mode" + (version.map { " " + $0 } ?? "")
+        alert.messageText = "Supercruise" + (version.map { " " + $0 } ?? "")
         alert.informativeText = "Keep this Mac awake when the lid closes. Use the red menu bar badge or your shortcut to turn it off."
         alert.addButton(withTitle: "Turn On")
         alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
@@ -347,7 +347,7 @@ private final class Supercruise: NSObject, NSApplicationDelegate, NSMenuDelegate
         badge.isTemplate = false
         let item = NSStatusBar.system.statusItem(withLength: size.width + 6)
         item.button?.image = badge
-        item.button?.toolTip = "Click to turn off Supercruise Mode"
+        item.button?.toolTip = "Click to turn off Supercruise"
         item.button?.setAccessibilityLabel(label)
         let menu = NSMenu()
         menu.delegate = self
@@ -374,13 +374,13 @@ private final class Supercruise: NSObject, NSApplicationDelegate, NSMenuDelegate
             if lights.prefs.enabled {
                 menu.addItem(withTitle: lights.status, action: nil, keyEquivalent: "")
                 menu.addItem(withTitle: lights.displayed, action: nil, keyEquivalent: "")
-                if lights.prefs.agentEvents {
+                if lights.prefs.agentEvents || lights.prefs.detectLocal {
                     menu.addItem(withTitle: "Clear Agent Status", action: #selector(resetLights), keyEquivalent: "").target = self
                 }
             }
             menu.addItem(.separator())
         }
-        let title = retry ? "Retry Sleep Restoration" : "Turn Off Supercruise Mode"
+        let title = retry ? "Retry Sleep Restoration" : "Turn Off Supercruise"
         menu.addItem(withTitle: title, action: #selector(toggle), keyEquivalent: "").target = self
     }
 

@@ -150,6 +150,7 @@ enum HookName: String, Codable {
 }
 
 enum AgentSource: String, Codable {
+    case observed = "Local detection"
     case hook = "Local hook", desktop = "Desktop hook", terminal = "CLI hook"
     case manual = "Manual", workSignal = "Work signal", test = "Self-test", system = "Supercruise"
 
