@@ -8,13 +8,22 @@
 		<data>
 		J/T5J6X1+jVXVYE7u6VkG9TaywE=
 		</data>
-		<key>Resources/Supercruise.icns</key>
+		<key>Resources/Supercruise-XB1.icns</key>
 		<data>
-		YZBg6n05rCSnGc3LrrFhMZooXvA=
+		TGt+3ZMfCgXLok1Z4jgO9ugDQ9g=
 		</data>
 	</dict>
 	<key>files2</key>
 	<dict>
+		<key>Helpers/sc-run</key>
+		<dict>
+			<key>cdhash</key>
+			<data>
+			hnUxlJLDhzUfnNLDq+QsEHxfEiI=
+			</data>
+			<key>requirement</key>
+			<string>cdhash H"8675319492c387351f9cd2c3abe42c107c5f1222"</string>
+		</dict>
 		<key>Resources/Codex-hooks.example.json</key>
 		<dict>
 			<key>hash2</key>
@@ -22,11 +31,11 @@
 			WVLK9JCqFwsicGHxZ5EirE9SE+pS4/WxVkMbbrlWQQI=
 			</data>
 		</dict>
-		<key>Resources/Supercruise.icns</key>
+		<key>Resources/Supercruise-XB1.icns</key>
 		<dict>
 			<key>hash2</key>
 			<data>
-			8b5j1knwe9QfiPuGNupmRTqDoWOVuTJaWxstbRh9wRo=
+			PqABdaVXU0Vz64CPTje/rGORTZ+BmLcrMBnldkYD+TE=
 			</data>
 		</dict>
 	</dict>

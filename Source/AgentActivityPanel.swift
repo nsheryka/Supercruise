@@ -1,6 +1,6 @@
 import SwiftUI
 
-struct AgentExpiryPicker: View {
+struct JobExpiryPicker: View {
     @ObservedObject var controller: LightController
     var body: some View {
         Picker("Expire after", selection: Binding(get: { controller.timeoutMinutes }, set: controller.setTimeout)) {
@@ -11,7 +11,7 @@ struct AgentExpiryPicker: View {
     }
 }
 
-struct AgentActivityPanel: View {
+struct JobActivityPanel: View {
     @ObservedObject var controller: LightController
     private final class WorkHelpState: ObservableObject {
         @Published var presented = false
@@ -33,7 +33,7 @@ struct AgentActivityPanel: View {
             Text(Self.workInstructions)
                 .font(.callout).textSelection(.enabled).padding(10)
                 .background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
-            Text("These optional signals appear as Work signal. A chat needs local tools and a thread ID. Unexpected stops and permission prompts can go unreported. Use Clear Agent Status if a light gets stuck.")
+            Text("These optional signals appear as Work signal. A chat needs local tools and a thread ID. Unexpected stops and permission prompts can go unreported. Use Clear Job Status if a light gets stuck.")
                 .font(.callout).foregroundStyle(.secondary)
             HStack {
                 Link("Hook support", destination: URL(string: "https://learn.chatgpt.com/docs/hooks#hooks-with-cloud-orchestration")!)
@@ -84,6 +84,8 @@ struct AgentActivityPanel: View {
             }
             Spacer()
             counter(events.agents.count, "Active", .primary)
+            counter(events.agentCount, "AI agents", .primary)
+            counter(events.commandCount, "Commands", .primary)
             counter(events.waiting, "Waiting", events.waiting > 0 ? .orange : .secondary)
         }.padding(14).background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 12))
     }
@@ -97,16 +99,16 @@ struct AgentActivityPanel: View {
     }
 
     private func columns(_ values: [String], header: Bool = false, highlight: Bool = false) -> some View {
-        let widths: [CGFloat] = [102, 90, 90, 112, 158]
+        let widths: [CGFloat] = [90, 76, 76, 105, 126, 133]
         return HStack(spacing: 10) {
-            ForEach(0..<6, id: \.self) { index in
+            ForEach(0..<7, id: \.self) { index in
                 Text(values[index])
                     .font(!header && (index == 1 || index == 2) ? .system(.callout, design: .monospaced) :
                             header ? .caption.weight(.semibold) : .callout)
                     .foregroundStyle(header ? Color.secondary :
-                        (values[index] == "Missing" || (highlight && index == 5)) ? Color.orange : Color.primary)
+                        (values[index] == "Missing" || (highlight && index == 6)) ? Color.orange : Color.primary)
                     .lineLimit(1)
-                    .frame(width: index < 5 ? widths[index] : nil, alignment: .leading)
+                    .frame(width: index < 6 ? widths[index] : nil, alignment: .leading)
                     .help(values[index])
             }
             Spacer(minLength: 0)
@@ -138,7 +140,7 @@ struct AgentActivityPanel: View {
         return VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 35, height: 35)
-                Text("Agent Activity").font(.title2.bold())
+                Text("Job Activity").font(.title2.bold())
                 Spacer()
                 Button("Work Mode…") {
                     helpState.copied = false
@@ -151,19 +153,20 @@ struct AgentActivityPanel: View {
                 Text(connection).font(.callout)
             }
             summary(events)
+            RunnerControls()
             HStack {
-                Text("Active agents").font(.headline)
+                Text("Active jobs").font(.headline)
                 Spacer()
-                AgentExpiryPicker(controller: controller)
-                Button("Clear Agent Status") { controller.clearAgents() }
+                JobExpiryPicker(controller: controller)
+                Button("Clear Job Status") { controller.clearAgents() }
                     .disabled(!controller.listening && !controller.detecting)
             }
-            table(["Updated", "Session", "Turn", "Source", "Last event", "Status"], empty: active.isEmpty,
-                  hint: controller.listening || controller.detecting ? "No active agents. Send a prompt in each window and compare the IDs below." :
+            table(["Updated", "ID", "Turn", "Source", "Job name", "Last event", "Status"], empty: active.isEmpty,
+                  hint: controller.listening || controller.detecting ? "No active jobs. Start a local agent task or run sc-run sleep 20 in Terminal." :
                       "Start Supercruise, then enable SidePulse and detection or event reception.") {
                 ForEach(active) { agent in
                     columns([age(agent.last.time), agent.id.sessionLabel, agent.id.turnLabel,
-                             agent.last.source.rawValue, agent.last.event, agent.state == .waiting ? "Awaiting input" : "Working"],
+                             agent.last.source.rawValue, agent.last.jobName ?? "—", agent.last.event, agent.state == .waiting ? "Awaiting input" : "Working"],
                             highlight: agent.state == .waiting)
                     Divider()
                 }
@@ -173,7 +176,7 @@ struct AgentActivityPanel: View {
                       systemImage: "exclamationmark.triangle").foregroundStyle(.orange).font(.caption)
             } else {
                 Text(shared ? "Multiple turns share a session. Each distinct turn counts separately." :
-                    "Compare session and turn IDs across windows. Identical pairs count as one agent.")
+                    "Each sc-run command counts once. Matching agent session and turn IDs count as one job.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             HStack {
@@ -182,23 +185,23 @@ struct AgentActivityPanel: View {
                 Spacer()
                 Button("Clear History") { controller.clearHistory() }.disabled(events.history.isEmpty)
             }
-            table(["Received", "Session", "Turn", "Source", "Event", "Result"], empty: events.history.isEmpty,
+            table(["Received", "ID", "Turn", "Source", "Job name", "Event", "Result"], empty: events.history.isEmpty,
                   hint: "No events received yet. For missing ChatGPT events, see Work Mode… above.") {
                 ForEach(events.history) { row in
                     columns([row.stamp.formatted(date: .omitted, time: .standard), row.agent?.sessionLabel ?? "—",
-                             row.agent?.turnLabel ?? "—", row.source.rawValue, row.event, row.note],
+                             row.agent?.turnLabel ?? "—", row.source.rawValue, row.jobName ?? "—", row.event, row.note],
                             highlight: row.note == "Waiting" || row.note == "Ambiguous ID")
                     Divider()
                 }
             }.frame(minHeight: 108)
-            Text("Local detection uses turn metadata only. Hooks can add permission alerts. History stays in memory.")
+            Text("Only local status metadata and optional job names appear here. History stays in memory.")
                 .font(.caption).foregroundStyle(.secondary)
         }
     }
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { _ in detail(controller.events) }
-            .padding(18).frame(minWidth: 820, minHeight: 605)
+            .padding(18).frame(minWidth: 870, minHeight: 632)
             .background(Color(nsColor: .windowBackgroundColor))
     }
 }

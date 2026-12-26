@@ -79,7 +79,7 @@ final class LightController: NSObject, ObservableObject, NSWindowDelegate {
         if prefs.detectLocal { detectionStatus = "Detection paused" }
         if prefs.enabled {
             status = "Supercruise inactive"
-            selectionReason = "Start Supercruise to receive agent events."
+            selectionReason = "Start Supercruise to receive job events."
         }
         let savedTimeout = defaults.integer(forKey: timeoutKey)
         if Self.timeoutChoices.contains(savedTimeout) { timeoutMinutes = savedTimeout }
@@ -556,13 +556,13 @@ final class LightController: NSObject, ObservableObject, NSWindowDelegate {
 
     func showActivity() {
         if activityWindow == nil {
-            let view = AgentActivityPanel(controller: self)
+            let view = JobActivityPanel(controller: self)
             let panel = NSWindow(contentViewController: NSHostingController(rootView: view))
-            panel.title = "Supercruise  •  Agent Activity"
+            panel.title = "Supercruise  •  Job Activity"
             panel.styleMask = [.titled, .closable, .miniaturizable, .resizable]
             panel.isReleasedWhenClosed = false
             panel.delegate = self
-            panel.setContentSize(NSSize(width: 860, height: 630))
+            panel.setContentSize(NSSize(width: 920, height: 666))
             panel.center()
             activityWindow = panel
         }

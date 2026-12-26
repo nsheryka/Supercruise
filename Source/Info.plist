@@ -6,9 +6,9 @@
     <key>CFBundleIdentifier</key><string>com.supercruise-mode.toggle</string>
     <key>CFBundleName</key><string>Supercruise</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleIconFile</key><string>Supercruise.icns</string>
-    <key>CFBundleShortVersionString</key><string>0.5.3</string>
-    <key>CFBundleVersion</key><string>17</string>
+    <key>CFBundleIconFile</key><string>Supercruise-XB1.icns</string>
+    <key>CFBundleShortVersionString</key><string>0.6.0</string>
+    <key>CFBundleVersion</key><string>21</string>
     <key>LSMinimumSystemVersion</key><string>14.0</string>
     <key>NSRemovableVolumesUsageDescription</key><string>Supercruise verifies the SidePulse Pro drive to manage its Finder visibility and, when lighting is enabled, updates LEDS.LED to display your rules.</string>
     <key>LSUIElement</key><true/>

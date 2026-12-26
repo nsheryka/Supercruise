@@ -369,13 +369,13 @@ private final class Supercruise: NSObject, NSApplicationDelegate, NSMenuDelegate
             let label = lights.prefs.enabled ? "Turn Off SidePulse" : "Turn On SidePulse"
             menu.addItem(withTitle: label, action: #selector(toggleLights), keyEquivalent: "").target = self
             menu.addItem(withTitle: "SidePulse Lighting…", action: #selector(openLighting), keyEquivalent: ",").target = self
-            menu.addItem(withTitle: "Agent Activity…", action: #selector(openActivity), keyEquivalent: "").target = self
+            menu.addItem(withTitle: "Job Activity…", action: #selector(openActivity), keyEquivalent: "").target = self
             if let delay = lights.stall { menu.addItem(withTitle: delay, action: nil, keyEquivalent: "") }
             if lights.prefs.enabled {
                 menu.addItem(withTitle: lights.status, action: nil, keyEquivalent: "")
                 menu.addItem(withTitle: lights.displayed, action: nil, keyEquivalent: "")
                 if lights.prefs.agentEvents || lights.prefs.detectLocal {
-                    menu.addItem(withTitle: "Clear Agent Status", action: #selector(resetLights), keyEquivalent: "").target = self
+                    menu.addItem(withTitle: "Clear Job Status", action: #selector(resetLights), keyEquivalent: "").target = self
                 }
             }
             menu.addItem(.separator())
@@ -403,6 +403,12 @@ private struct SupercruiseApp {
         let app = NSApplication.shared
         let delegate = Supercruise()
         app.setActivationPolicy(.accessory)
+        // Use this bundle's artwork even if macOS still has a previous build's icon cached.
+        if let name = Bundle.main.object(forInfoDictionaryKey: "CFBundleIconFile") as? String,
+           let url = Bundle.main.url(forResource: name, withExtension: nil),
+           let icon = NSImage(contentsOf: url) {
+            app.applicationIconImage = icon
+        }
         app.delegate = delegate
         withExtendedLifetime(delegate) { app.run() }
     }

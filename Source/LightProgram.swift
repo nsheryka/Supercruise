@@ -12,11 +12,11 @@ enum Meaning: String, CaseIterable, Codable, Identifiable {
         switch self {
         case .inactive: "Supercruise inactive"
         case .active: "Supercruise active"
-        case .working: "Agent working"
-        case .waiting: "Agent awaiting input"
+        case .working: "Job working"
+        case .waiting: "Job awaiting input"
         case .done: "Task completed"
         case .interrupted: "Task interrupted"
-        case .multiple: "Multiple agents working"
+        case .multiple: "Multiple jobs working"
         case .warning: "Low battery or thermal warning"
         case .error: "Task failed"
         case .closed: "Lid closed"
@@ -81,6 +81,8 @@ struct LightRule: Codable, Identifiable, Equatable {
     var hz: Double = 1
     var enabled = true
     var custom = "build"
+    // A missing filter keeps older presets shared across all sources.
+    var workingKind: JobKind?
     // Retain the original completion key so existing timers survive upgrades.
     var completionSeconds: Int?
     private(set) var holdUntilActivity: Bool?
@@ -117,7 +119,16 @@ struct LightRule: Codable, Identifiable, Equatable {
         get { Self.boundedDuration(completionSeconds ?? (meaning == .error ? 60 : 10)) }
         set { completionSeconds = Self.boundedDuration(newValue) }
     }
-    var title: String { meaning == .custom ? custom : meaning.title }
+    var title: String {
+        if meaning == .working, let workingKind {
+            return workingKind == .command ? "Command working" : "AI agent working"
+        }
+        return meaning == .custom ? custom : meaning.title
+    }
+
+    func accepts(_ kind: JobKind) -> Bool {
+        meaning != .working || workingKind == nil || workingKind == kind
+    }
     var rate: Double { hz.isFinite ? min(2, max(0.1, hz)) : 1 }
     var period: Int { Int((1000 / rate).rounded()) }
     static let interrupted = LightRule(meaning: .interrupted, mode: .flash, color: RGB(0x00C7EA))
@@ -126,7 +137,7 @@ struct LightRule: Codable, Identifiable, Equatable {
         .init(meaning: .waiting, mode: .pulse, color: RGB(0xFFB000), hz: 0.6),
         .init(meaning: .error, mode: .flash, color: RGB(0xFF7100), hz: 1.2),
         .init(meaning: .multiple, mode: .inward, color: RGB(0x247AFF), hz: 1.5),
-        .init(meaning: .working, mode: .outward, color: RGB(0x18E755), hz: 0.5),
+        .init(meaning: .working, mode: .outward, color: RGB(0x00FF00), hz: 0.5),
         .init(meaning: .done, mode: .rainbow, color: RGB(0x18E755)),
         interrupted,
         .init(meaning: .active, mode: .pingPong, color: RGB(0xFF2335), hz: 0.5),

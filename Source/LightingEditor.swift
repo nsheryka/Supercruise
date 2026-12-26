@@ -253,9 +253,9 @@ struct LightingEditor: View {
         case .warning: return "Only the light expires. Battery and heat protection continue."
         case .inactive: return "The card handles this final pattern after shutdown."
         case .working, .multiple, .waiting: return "From the latest matching activity. Expiry does not cancel work."
-        case .custom: return "From the latest custom signal. Clear Agent Status resets it."
+        case .custom: return "From the latest custom signal. Clear Job Status resets it."
         case .error: return "From the failure. New work does not dismiss this alert."
-        case .done, .interrupted: return "From the latest result. Clear Agent Status resets it."
+        case .done, .interrupted: return "From the latest result. Clear Job Status resets it."
         }
     }
 
@@ -277,6 +277,16 @@ struct LightingEditor: View {
                     Picker("Event", selection: rule.meaning) {
                         ForEach(Meaning.allCases) { Text($0.title).tag($0) }
                     }.labelsHidden()
+                }
+                if item.meaning == .working {
+                    GridRow {
+                        Text("Job source").foregroundStyle(.secondary)
+                        Picker("Job source", selection: rule.workingKind) {
+                            Text("All jobs").tag(JobKind?.none)
+                            Text("AI agents").tag(JobKind?.some(.agent))
+                            Text("Commands").tag(JobKind?.some(.command))
+                        }.labelsHidden().pickerStyle(.segmented)
+                    }
                 }
                 if item.meaning == .custom {
                     GridRow {
@@ -339,6 +349,7 @@ struct LightingEditor: View {
             } else if draft.rules.first(where: {
                 $0.enabled && $0.meaning == item.meaning
                     && (item.meaning != .custom || $0.custom == item.custom)
+                    && (item.meaning != .working || $0.workingKind == nil || $0.workingKind == item.workingKind)
             })?.id != item.id && item.enabled {
                 Text("An earlier rule handles this event. Move this rule up to use it.").foregroundStyle(
                     .orange
@@ -387,8 +398,8 @@ struct LightingEditor: View {
             }
             HStack(spacing: 10) {
                 VStack(alignment: .leading, spacing: 3) {
-                    Toggle("Receive local agent and custom events", isOn: $form.draft.agentEvents)
-                        .help("Optional hooks add permission alerts. Also receives manual and Work signals.")
+                    Toggle("Receive local job and custom events", isOn: $form.draft.agentEvents)
+                        .help("Receives sc-run, manual and Work signals. Optional Codex hooks add permission alerts.")
                     Text(controller.testStatus ?? controller.lastHook.map { "Last hook · " + $0 }
                             ?? receiverStatus + "  ·  " + controller.hookState.rawValue)
                         .font(.caption).lineLimit(1).foregroundStyle(.secondary)
@@ -398,7 +409,7 @@ struct LightingEditor: View {
                     controller.setupHooks()
                 }
                 .help("Optional. Local hooks add permission alerts. Cloud-coordinated chats skip these commands.")
-                Button("Test Agent Events") { controller.testAgentEvents() }
+                Button("Test Job Events") { controller.testAgentEvents() }
                     .disabled(!controller.listening || !draft.agentEvents || controller.testing)
                     .help("Tests the sender and both card writes. To test detection, start a local Codex task.")
             }
@@ -483,8 +494,8 @@ struct LightingEditor: View {
                 }
                 Spacer()
                 Text("Shared timer").font(.caption).foregroundStyle(.secondary)
-                AgentExpiryPicker(controller: controller)
-                Button("Agent Activity…") { controller.showActivity() }
+                JobExpiryPicker(controller: controller)
+                Button("Job Activity…") { controller.showActivity() }
                 Button("Cancel") { controller.dismiss() }.keyboardShortcut(.cancelAction)
                 Button("Save") {
                     draft.enabled = controller.prefs.enabled

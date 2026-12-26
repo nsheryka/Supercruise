@@ -99,7 +99,10 @@ import Foundation
         let active = prefs.match(.active)!
         precondition(active.mode == .pingPong && active.color == RGB(0xFF2335) && active.period == 2000)
         precondition(active.frame(0.5) == active.frame(1.5) && active.frame(0.5)[3] == active.color.scaled(0.5))
-        precondition(prefs.match(.working)?.mode == .outward && prefs.match(.multiple)?.mode == .inward)
+        let working = prefs.match(.working)!
+        precondition(working.mode == .outward && working.period == 2000 && working.color == RGB(0x00FF00))
+        precondition((0..<8).allSatisfy { working.program.contains("\($0):#00FF00 ") })
+        precondition(prefs.match(.multiple)?.mode == .inward)
         precondition(prefs.match(.done)?.mode == .rainbow && prefs.match(.done)?.completionDuration == 10)
         let customs = (0..<1000).map { i in
             LightRule(meaning: .custom, mode: .on, color: RGB(i), custom: "build\(i)")

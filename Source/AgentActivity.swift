@@ -25,6 +25,7 @@ struct ActivityEntry: Identifiable {
     let time: TimeInterval
     let stamp = Date()
     let note: String
+    var jobName: String? = nil
 }
 
 struct ActiveAgent: Identifiable {
@@ -61,6 +62,8 @@ struct LightEvents {
     var closed = false
 
     var active: [ActiveAgent] { agents.values.sorted { $0.last.time > $1.last.time } }
+    var commandCount: Int { agents.values.filter { $0.last.source.jobKind == .command }.count }
+    var agentCount: Int { agents.count - commandCount }
     var waiting: Int { agents.values.filter { $0.state == .waiting }.count }
     private var working: [ActiveAgent] { agents.values.filter { $0.state == .working } }
 
@@ -126,10 +129,12 @@ struct LightEvents {
 
     private mutating func expire(_ prefs: LightPreferences, now: TimeInterval) {
         let group = working.count > 1
-        let workRule = prefs.rules.first { $0.enabled && ($0.meaning == .working || (group && $0.meaning == .multiple)) }
         let waitRule = prefs.match(.waiting)
         for (id, agent) in agents where now - agent.last.time >= timeout {
-            let rule = agent.state == .waiting ? waitRule : workRule
+            let rule = agent.state == .waiting ? waitRule : prefs.rules.first {
+                $0.enabled && $0.accepts(agent.last.source.jobKind) &&
+                    ($0.meaning == .working || (group && $0.meaning == .multiple))
+            }
             guard rule?.expiresOnTimeout != false else { continue }
             agents.removeValue(forKey: id)
             log(.init(agent: id, event: "Expired", source: .system, time: now, note: "Idle timeout"))
@@ -145,6 +150,7 @@ struct LightEvents {
         releaseStarts(now: now)
         if let prefs { expire(prefs, now: now) }
         let name = message.name?.rawValue ?? event.title
+        let jobName = message.source == .runner ? message.jobName : nil
         let source = message.source ?? (message.hook ? .hook : .manual)
         if event == .custom {
             custom = (message.key, now)
@@ -248,7 +254,8 @@ struct LightEvents {
                 && outcomes.values.contains { $0.event == .done && now - $0.time <= Self.followUpWindow }
             if checkStart { note = "Checking" }
             let entry = ActivityEntry(agent: raw, event: name, source: source, time: now,
-                                      note: note.isEmpty ? (state == .waiting ? "Waiting" : "Working") : note)
+                                      note: note.isEmpty ? (state == .waiting ? "Waiting" : "Working") : note,
+                                      jobName: jobName)
             log(entry)
             let agent = ActiveAgent(id: id, state: state, last: entry, started: previous?.started ?? now,
                                     observation: source == .observed ? entry : previous?.observation)
@@ -257,7 +264,8 @@ struct LightEvents {
         case .error, .done, .interrupted:
             agents.removeValue(forKey: id)
             log(.init(agent: raw, event: name, source: source, time: now,
-                      note: note.isEmpty ? (previous == nil ? "No active match" : event.title) : note))
+                      note: note.isEmpty ? (previous == nil ? "No active match" : event.title) : note,
+                      jobName: jobName))
             if event != .error && previous == nil && !sessionKeys.isEmpty { return }
             // Keep a very short successful turn visible for at least one sample.
             var workUntil = now
@@ -308,13 +316,17 @@ struct LightEvents {
         let workers = working
         let latest = workers.map { $0.last.time }.max()
         let waitStart = agents.values.filter { $0.state == .waiting }.map { $0.last.time }.max()
-        let briefWork = completion.map { now < $0.workUntil && prefs.match(.working) != nil } ?? false
+        let briefWork = completion.map { result in
+            now < result.workUntil && prefs.rules.contains {
+                $0.enabled && $0.meaning == .working && $0.accepts(result.source.jobKind)
+            }
+        } ?? false
         // The first enabled preset owns its event, even once its timer has run out.
         // Across events, the first eligible row in the editor wins.
         var seen = Set<Meaning>()
         for rule in prefs.rules where rule.enabled {
             if rule.meaning == .custom && rule.custom != custom?.key { continue }
-            guard seen.insert(rule.meaning).inserted else { continue }
+            guard !seen.contains(rule.meaning) else { continue }
             let start: TimeInterval?
             switch rule.meaning {
             case .warning: start = warningSince
@@ -323,8 +335,10 @@ struct LightEvents {
             case .error: if !failures.isEmpty { return rule }; continue
             case .multiple: start = workers.count > 1 ? latest : nil
             case .working:
-                if briefWork { return rule }
-                start = latest
+                if briefWork, let completion, rule.accepts(completion.source.jobKind) { return rule }
+                start = workers.lazy.filter { rule.accepts($0.last.source.jobKind) }.map { $0.last.time }.max()
+                // A source-specific rule only takes priority when that source is active.
+                if start == nil { continue }
             case .done, .interrupted:
                 if completion?.event == rule.meaning && !briefWork { return rule }
                 continue
@@ -332,6 +346,7 @@ struct LightEvents {
             case .active: start = activeSince
             case .inactive: continue
             }
+            seen.insert(rule.meaning)
             if let start, visible(rule, start) { return rule }
         }
         return nil
@@ -345,11 +360,11 @@ struct LightEvents {
         case .warning: return "Battery or thermal warning." + limit
         case .custom: return "Custom signal is active." + limit
         case .waiting: return "\(waiting) awaiting input." + limit
-        case .multiple: return "\(working.count) agents working." + limit
+        case .multiple: return "\(working.count) jobs working." + limit
         case .working:
-            if working.isEmpty { return "Brief turn. Showing work before completion." }
+            if working.isEmpty { return "Short job. Showing work before completion." }
             return "Working is the first matching rule." + limit
-        case .error: return "Failure held above lower-priority activity. Clear Agent Status resets it." + limit
+        case .error: return "Failure held above lower-priority activity. Clear Job Status resets it." + limit
         case .interrupted, .done: return "Latest task result." + limit
         case .closed: return "Lid closed." + limit
         case .active: return "Supercruise is running. This is the first matching rule." + limit

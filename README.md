@@ -28,12 +28,28 @@ In Shortcuts, click **+**, name it **Supercruise**, and add one **Run Shell Scri
 
 The SidePulse Pro puts eight lights in your MacBook’s SD card slot. By default, a red light travels across the strip and back every two seconds while Supercruise is on. Click the badge → **SidePulse Lighting…** to change colors, animations and timing.
 
-**Automatic detection is on by default.** Supercruise checks local Codex task status while lighting and Supercruise are on. It never reads your prompts or replies. Look in **Agent Activity…** for a green working light, blue for two or more agents and a rainbow when work finishes. An orange failure keeps flashing even if another agent starts working. If you stop your only task and the app receives an interruption, the lights flash cyan for ten seconds before returning to red.
+**When you start a new chat in the ChatGPT desktop app, choose “On your computer” for automatic agent lights.** Check each new chat, even in the same project.
+
+| Where you start the task | Automatic SidePulse agent lights |
+| --- | --- |
+| ChatGPT or Codex mode → **On your computer** | Yes, for local tasks Supercruise detects on this Mac. |
+| ChatGPT or Codex mode → **In the cloud** | No. The lights still show Supercruise status and local tasks. |
+| Codex running locally in Terminal | Yes. Start Codex on the same Mac. |
+
+**Automatic detection is on by default.** Supercruise checks local Codex task status while lighting and Supercruise are on. It never reads your prompts or replies. Look in **Job Activity…** for a green working light, blue for two or more working jobs and a rainbow when work finishes. An orange failure keeps flashing even if another agent starts working. If you stop your only task and the app receives an interruption, the lights flash cyan for ten seconds before returning to red.
 
 **The first matching rule wins.** Use the arrows to reorder rules. **Persistent** hides the duration. **Timeout** lets you choose 1–600 seconds. **Expires on timeout** also applies the shared **Expire after** limit, which defaults to one hour. It starts checked for every rule except **Supercruise active**.
 
-**Optional hooks improve coverage**, especially permission alerts. Leave **Receive local agent and custom events** on and choose **Set Up Codex… → Create Hooks**. Restart Codex and review the commands in **Settings → Hooks** or `/hooks` in Terminal. Turning off the receiver still lets **Agent Activity…** show automatically detected tasks.
+**Optional hooks improve coverage**, especially permission alerts. Leave **Receive local job and custom events** on and choose **Set Up Codex… → Create Hooks**. Restart Codex and review the commands in **Settings → Hooks** or `/hooks` in Terminal. Turning off the receiver still lets **Job Activity…** show automatically detected tasks.
 
-For SidePulse feedback in a new ChatGPT or Codex desktop chat, choose **Run on my computer** when offered. Cloud chats can leave no local record and send no hooks. Open **Agent Activity… → Work Mode…** for an optional workaround.
+### Track a Terminal job
 
-See [START-HERE.md](START-HERE.md) for SidePulse setup, automatic shutoff, troubleshooting, and removing the one-time authorization.
+Click the badge → **Job Activity… → Install sc-run**. This copies a small command to `~/.local/bin/sc-run` for your account. Leave **Receive local job and custom events** on. No hooks or custom lighting rules are needed.
+
+Try `sc-run sleep 20` in Terminal. For a real job, put `sc-run` in front of the command you normally use. You can give it a name, for example `sc-run --name "CFD run" ./Allrun`. Each run counts once. With the default lights, one solver is green, a solver plus a working agent is blue, and the last successful finish gives you a rainbow.
+
+If Terminal can’t find the command, open **Job Activity… → Manage sc-run… → Add ~/.local/bin to zsh PATH**, then open a new Terminal window. See [Terminal setup and examples](START-HERE.md#track-terminal-jobs) for details.
+
+See [START-HERE.md](START-HERE.md) for SidePulse setup, [troubleshooting a silent chat](START-HERE.md#when-terminal-works-but-a-chatgpt-desktop-chat-is-silent), automatic shutoff and removing the one-time authorization.
+
+The app icon is a crop of the [XB-1 schlieren photograph](https://boomsupersonic.com/media-assets/xb-1-supersonic-flight) by NASA and Boom Supersonic.
