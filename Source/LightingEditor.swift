@@ -173,7 +173,7 @@ struct LightingEditor: View {
             Text("Lighting rules").font(.headline).padding(.horizontal, 14)
             ScrollViewReader { scroll in
                 ScrollView {
-                    LazyVStack(spacing: 3) {
+                    LazyVStack(spacing: 2) {
                         ForEach(draft.rules) { item in
                             let chosen = item.id == selected
                             Button {
@@ -197,7 +197,7 @@ struct LightingEditor: View {
                                     }
                                     Spacer(minLength: 0)
                                     if !item.enabled { Image(systemName: "pause.circle") }
-                                }.padding(.horizontal, 10).frame(height: 42).contentShape(Rectangle())
+                                }.padding(.horizontal, 10).frame(height: 39).contentShape(Rectangle())
                             }.buttonStyle(.plain).foregroundStyle(chosen ? Color.white : .primary)
                                 .opacity(item.enabled || chosen ? 1 : 0.52)
                                 .background(
@@ -269,18 +269,23 @@ struct LightingEditor: View {
                         TextField("build", text: rule.custom)
                     }
                 }
-                if item.meaning == .done {
+                if item.meaning.isOutcome {
                     GridRow {
                         Text("Duration").foregroundStyle(.secondary)
-                        HStack(spacing: 6) {
-                            TextField("Duration in seconds", value: rule.completionDuration, format: .number)
-                                .monospacedDigit().frame(width: 54).multilineTextAlignment(.trailing)
-                            Stepper("Duration in seconds", value: rule.completionDuration, in: LightRule.completionRange)
-                                .labelsHidden()
-                            Text("seconds")
-                            Text("(1–600)").foregroundStyle(.secondary)
+                        HStack(spacing: 16) {
+                            HStack(spacing: 6) {
+                                TextField("Duration in seconds", value: rule.completionDuration, format: .number)
+                                    .monospacedDigit().frame(width: 54).multilineTextAlignment(.trailing)
+                                Stepper("Duration in seconds", value: rule.completionDuration, in: LightRule.completionRange)
+                                    .labelsHidden()
+                                Text("s (1–600)").foregroundStyle(.secondary)
+                            }
+                            .disabled(item.untilNextActivity)
+                            .help("Keep this pattern for 1–600 seconds unless new agent activity replaces it.")
+                            Toggle("Until next activity", isOn: rule.untilNextActivity)
+                                .toggleStyle(.checkbox)
+                                .help("Keep the result until another agent event or Clear Agent Status. Your timer is saved.")
                         }
-                        .help("How long the completion light stays on unless another task or higher-priority rule takes over.")
                     }
                 }
                 GridRow {

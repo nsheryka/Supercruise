@@ -65,5 +65,41 @@ import Foundation
         try step("UserPromptSubmit", nil, "second", .multiple)
         precondition(events.active.allSatisfy { $0.id.session == nil })
         print("PASS isolated app sender, source, privacy, shared session, missing session and distinct turns")
+
+        events.clearAgents()
+        func work(_ event: String, _ thread: String?) throws -> Meaning? {
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: CommandLine.arguments[1])
+            process.arguments = ["--work-event", event]
+            var env = ProcessInfo.processInfo.environment
+            env["SUPERCRUISE_TEST_CHANNEL"] = channel
+            env["CODEX_THREAD_ID"] = thread
+            process.environment = env
+            try process.run()
+            process.waitUntilExit()
+            precondition(process.terminationStatus == 0)
+            let messages = pipeReader.messages()
+            if thread == nil || thread == "" || event == "custom" {
+                precondition(messages.isEmpty)
+                return nil
+            }
+            precondition(messages.count == 1)
+            let message = messages[0]
+            precondition(!message.hook && message.source == .workSignal && message.name == nil)
+            precondition(message.key == LightSignal.identifier("work:" + thread!) && message.turn == nil)
+            events.receive(message, now: 1)
+            return events.current(prefs, now: 2)?.meaning
+        }
+        let checks: [(String, String?, Meaning?)] = [
+            ("working", nil, nil), ("working", "", nil), ("custom", "A", nil),
+            ("working", "A", .working), ("working", "B", .multiple), ("waiting", "A", .waiting),
+            ("working", "A", .multiple), ("done", "B", .working), ("done", "A", .done),
+            ("error", "A", .error), ("interrupted", "B", .interrupted)
+        ]
+        for (event, thread, expected) in checks {
+            let result = try work(event, thread)
+            precondition(result == expected)
+        }
+        print("PASS explicit Work signals, missing identity, separate chats, priorities and outcomes")
     }
 }

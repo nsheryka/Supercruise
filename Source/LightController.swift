@@ -71,6 +71,10 @@ final class LightController: NSObject, ObservableObject, NSWindowDelegate {
             .flatMap { try? JSONDecoder().decode(LightPreferences.self, from: $0) } ?? LightPreferences()
         super.init()
         prefs.migrate()
+        if prefs.enabled {
+            status = "Supercruise inactive"
+            selectionReason = "Start Supercruise to receive agent events."
+        }
         let savedTimeout = defaults.integer(forKey: timeoutKey)
         if Self.timeoutChoices.contains(savedTimeout) { timeoutMinutes = savedTimeout }
         events.timeout = Double(timeoutMinutes * 60)

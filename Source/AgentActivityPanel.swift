@@ -2,6 +2,41 @@ import SwiftUI
 
 struct AgentActivityPanel: View {
     @ObservedObject var controller: LightController
+    private final class WorkHelpState: ObservableObject {
+        @Published var presented = false
+        @Published var copied = false
+    }
+    @StateObject private var helpState = WorkHelpState()
+
+    private static let workInstructions = """
+        For this chat only, when working on my Mac without automatic local hooks, send Supercruise light signals. At the start of each task with local tools, run
+        "/Applications/Supercruise Mode.app/Contents/MacOS/Supercruise" --work-event working
+        Use the same command with done just before finishing, or error if the task fails. Use waiting when pausing for my input and working when resuming. Skip signals if the command or CODEX_THREAD_ID is unavailable. Do not request extra permissions for lights.
+        """
+
+    private var workHelp: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("ChatGPT Work Mode").font(.headline)
+            Text("Local Codex and local-only Work can run command hooks. Cloud-coordinated chats skip them even when they use tools on this Mac.")
+            Text("If Test Agent Events works but a chat sends no hooks, paste the instructions below into that chat only. Using both methods can count the same task twice.")
+            Text(Self.workInstructions)
+                .font(.callout).textSelection(.enabled).padding(10)
+                .background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
+            Text("These optional signals appear as Work signal. A chat needs local tools and a thread ID. Unexpected stops and permission prompts can go unreported. Use Clear Agent Status if a light gets stuck.")
+                .font(.callout).foregroundStyle(.secondary)
+            HStack {
+                Link("Hook support", destination: URL(string: "https://learn.chatgpt.com/docs/hooks#hooks-with-cloud-orchestration")!)
+                Spacer()
+                Button(helpState.copied ? "Copied" : "Copy Instructions") {
+                    let pasteboard = NSPasteboard.general
+                    pasteboard.clearContents()
+                    helpState.copied = pasteboard.setString(Self.workInstructions, forType: .string)
+                }
+                Button("Done") { helpState.presented = false }
+            }
+        }
+        .padding(18).frame(width: 460).fixedSize(horizontal: false, vertical: true)
+    }
 
     private var connection: String {
         if !controller.running { return "Supercruise inactive" }
@@ -93,6 +128,11 @@ struct AgentActivityPanel: View {
             HStack {
                 Label("Agent Activity", systemImage: "waveform.path.ecg").font(.title2.bold())
                 Spacer()
+                Button("Work Mode…") {
+                    helpState.copied = false
+                    helpState.presented = true
+                }
+                .popover(isPresented: $helpState.presented) { workHelp }
                 Circle().fill(controller.listening ? Color.green : Color.secondary).frame(width: 8, height: 8)
                 Text(connection).font(.callout)
             }
@@ -134,7 +174,7 @@ struct AgentActivityPanel: View {
                 Button("Clear History") { controller.clearHistory() }.disabled(events.history.isEmpty)
             }
             table(["Received", "Session", "Turn", "Source", "Event", "Result"], empty: events.history.isEmpty,
-                  hint: "No events received yet. The local sender test appears here as a self-test.") {
+                  hint: "No events received yet. For missing ChatGPT events, see Work Mode… above.") {
                 ForEach(events.history) { row in
                     columns([row.stamp.formatted(date: .omitted, time: .standard), row.agent?.sessionLabel ?? "—",
                              row.agent?.turnLabel ?? "—", row.source.rawValue, row.event, row.note],

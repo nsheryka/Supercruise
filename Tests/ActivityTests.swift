@@ -30,10 +30,6 @@ import Foundation
         events.receive(.working, key: "a", now: 60)
         events.receive(.done, key: "a", now: 60)
         precondition(at(60) == .working && at(61) == .done && at(62.99) == .done && at(63) == .active)
-        for outcome in [Meaning.interrupted, .error] {
-            events.receive(outcome, key: "a", now: 70)
-            precondition(at(79.99) == outcome && at(80) == .active)
-        }
         events.receive(.done, key: "a", now: 90)
         events.warning = true
         precondition(at(91) == .warning)
@@ -42,11 +38,50 @@ import Foundation
         events.receive(.done, key: "a", now: 100)
         events.receive(.working, key: "b", now: 101)
         precondition(at(101) == .working)
-        print("PASS completion duration, old settings, duplicate priority, quick turns and other outcomes")
+        print("PASS completion duration, old settings, duplicate priority and quick turns")
+    }
+
+    static func outcomeTiming() throws {
+        precondition(Meaning.allCases.filter(\.isOutcome) == [.done, .interrupted, .error])
+        for outcome in [Meaning.done, .interrupted, .error] {
+            var prefs = LightPreferences()
+            let i = prefs.rules.firstIndex { $0.meaning == outcome }!
+            var events = LightEvents()
+            func at(_ time: TimeInterval) -> Meaning? { events.current(prefs, now: time)?.meaning }
+            let seconds: TimeInterval = outcome == .error ? 60 : 10
+            events.receive(outcome, key: "a", now: 0)
+            precondition(at(seconds - 0.01) == outcome && at(seconds) == .active)
+
+            prefs.rules[i].completionDuration = 24
+            prefs.rules[i].untilNextActivity = true
+            prefs = try JSONDecoder().decode(LightPreferences.self, from: JSONEncoder().encode(prefs))
+            events.receive(outcome, key: "a", now: 100)
+            precondition(at(100_000) == outcome)
+            events.warning = true
+            precondition(at(100_001) == .warning)
+            events.warning = false
+            precondition(at(100_002) == outcome)
+            events.receive(.waiting, key: "b", now: 100_003)
+            precondition(at(100_004) == .waiting && at(103_603) == .active)
+            events.receive(outcome, key: "a", now: 110_000)
+            events.receive(.working, key: "c", now: 110_001)
+            precondition(at(110_002) == .working && at(113_601) == .active)
+            events.receive(outcome, key: "a", now: 120_000)
+            precondition(at(120_010) == outcome)
+            events.clearAgents()
+            precondition(at(120_011) == .active)
+
+            prefs.rules[i].untilNextActivity = false
+            precondition(prefs.match(outcome)?.completionDuration == 24)
+            events.receive(outcome, key: "a", now: 130_000)
+            precondition(at(130_023.99) == outcome && at(130_024) == .active)
+        }
+        print("PASS per-outcome defaults, saved holds, warning priority, clearing and timer restoration")
     }
 
     static func main() throws {
         try completionTiming()
+        try outcomeTiming()
         var prefs = LightPreferences()
         prefs.rules.removeAll { $0.meaning == .interrupted }
         let oldRules = prefs.rules

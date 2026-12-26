@@ -151,7 +151,7 @@ enum HookName: String, Codable {
 
 enum AgentSource: String, Codable {
     case hook = "Local hook", desktop = "Desktop hook", terminal = "CLI hook"
-    case manual = "Manual", test = "Self-test", system = "Supercruise"
+    case manual = "Manual", workSignal = "Work signal", test = "Self-test", system = "Supercruise"
 
     static var hookSource: Self {
         // Only report an explicit runtime hint. No window inference from paths or parent processes.
@@ -199,6 +199,13 @@ struct LightSignal {
             if args.count == 3, UUID(uuidString: args[2]) != nil {
                 EventPipe.post(event: "test", key: args[2])
             }
+        case "--work-event":
+            // An explicit signal from a Work chat is never evidence that a hook ran.
+            // Don't guess a shared identity when the client supplies no thread ID.
+            guard args.count == 3, ["working", "waiting", "done", "interrupted", "error"].contains(args[2]),
+                  let thread = ProcessInfo.processInfo.environment["CODEX_THREAD_ID"],
+                  !thread.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return true }
+            EventPipe.post(.init(event: args[2], key: identifier("work:" + thread), hook: false, source: .workSignal))
         case "--event":
             guard args.count >= 3, ["working", "waiting", "done", "interrupted", "error", "custom"].contains(args[2])
             else { return true }

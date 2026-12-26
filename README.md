@@ -24,8 +24,10 @@ In Shortcuts, click **+**, name it **Supercruise Mode**, and add one **Run Shell
 
 ## Optional SidePulse Pro
 
-This eight-light accessory fits in the MacBook’s SD card slot. Lighting and local event reception are on by default. While Supercruise is active, a red light travels across the strip and back every two seconds. Click the red badge → **SidePulse Lighting…** to customize the lights. Under **Task completed**, set **Duration** in seconds and click **Save**.
+This eight-light accessory fits in the MacBook’s SD card slot. Lighting and local event reception are on by default. While Supercruise is active, a red light travels across the strip and back every two seconds. Click the red badge → **SidePulse Lighting…** to customize the lights. For **Task completed**, **Task failed** and **Task interrupted**, choose a duration or **Until next activity**, then click **Save**.
 
 To see Codex activity, choose **Set Up Codex… → Create Hooks** in **SidePulse Lighting…**. Restart Codex and review the commands in **Settings → Hooks** or `/hooks` in Terminal. **Review Setup…** means the hooks are already configured.
+
+If Terminal works but a ChatGPT desktop chat shows no events, open **Agent Activity… → Work Mode…**. Cloud-coordinated chats skip local hooks. The guide lets you copy optional instructions for a chat with access to your Mac.
 
 See [START-HERE.md](START-HERE.md) for SidePulse setup, automatic shutoff, troubleshooting, and removing the one-time authorization.

@@ -3,6 +3,7 @@ import Foundation
 enum Meaning: String, CaseIterable, Codable, Identifiable {
     case inactive, active, working, waiting, done, interrupted, multiple, warning, error, closed, custom
     var id: Self { self }
+    var isOutcome: Bool { self == .done || self == .error || self == .interrupted }
     var title: String {
         switch self {
         case .inactive: "Supercruise inactive"
@@ -76,14 +77,19 @@ struct LightRule: Codable, Identifiable, Equatable {
     var hz: Double = 1
     var enabled = true
     var custom = "build"
-    // Older saved rules have no duration field.
+    // Retain the original completion key so existing timers survive upgrades.
     var completionSeconds: Int?
+    private(set) var holdUntilActivity: Bool?
+    var untilNextActivity: Bool {
+        get { holdUntilActivity == true }
+        set { holdUntilActivity = newValue }
+    }
     static let completionRange = 1...600
     private static func boundedDuration(_ seconds: Int) -> Int {
         min(completionRange.upperBound, max(completionRange.lowerBound, seconds))
     }
     var completionDuration: Int {
-        get { Self.boundedDuration(completionSeconds ?? 10) }
+        get { Self.boundedDuration(completionSeconds ?? (meaning == .error ? 60 : 10)) }
         set { completionSeconds = Self.boundedDuration(newValue) }
     }
     var title: String { meaning == .custom ? custom : meaning.title }

@@ -118,7 +118,7 @@ import Foundation
         precondition(state(35) == .warning)
         events.warning = false
         events.receive(.error, key: "new", now: 36)
-        precondition(state(40.99) == .custom && state(41) == .error && state(46) == .active)
+        precondition(state(40.99) == .custom && state(41) == .error && state(46) == .error)
         events.receive(.custom, key: "build990", now: 47)
         events.clearAgents()
         precondition(state(48) == .active)

@@ -146,13 +146,12 @@ struct LightEvents {
         var terminalRule: LightRule?
         if let completion {
             let rule = prefs.match(completion.event)
-            let seconds = completion.event == .done ? (rule?.completionDuration ?? 10) : 10
-            if now >= completion.workUntil + TimeInterval(seconds) {
-                self.completion = nil
-            } else if now < completion.workUntil {
+            if now < completion.workUntil {
                 terminalRule = prefs.match(.working) ?? rule
-            } else {
+            } else if let rule, rule.untilNextActivity || now < completion.workUntil + TimeInterval(rule.completionDuration) {
                 terminalRule = rule
+            } else {
+                self.completion = nil
             }
         }
         if warning, let rule = prefs.match(.warning) { return rule }
@@ -176,9 +175,10 @@ struct LightEvents {
             if agents.isEmpty { return "Brief turn. Showing work before completion." }
             if waiting > 0 && prefs.match(.waiting) == nil { return "No enabled waiting rule. Showing work." }
             return agents.count > 1 ? "No enabled multiple-agent rule. Showing work." : "One active identity has reported work."
-        case .interrupted: return "A turn was interrupted."
-        case .error: return "The sender reported a failure."
-        case .done: return "A turn ended. Completion duration is \(rule.completionDuration) s."
+        case .interrupted, .error, .done:
+            return rule.untilNextActivity
+                ? "Held until the next agent event or Clear Agent Status."
+                : "Display duration is \(rule.completionDuration) s. New agent activity replaces it."
         case .closed: return "Lid closed. No higher-priority rule matched."
         case .active: return "Supercruise is running. No higher-priority rule matched."
         case .inactive: return "Supercruise is inactive."
